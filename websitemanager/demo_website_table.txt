@@ -23,8 +23,9 @@ mysite.net    1  myfiles     none        none        default  none      none    
 # The columns below refer to a database. Without a database, the entries must be "none".
 # dbName      name of the CMS database
 # host        name of the database server (localhost in most cases)
-# owner       owner:owner will be set as owner:group of webfiles on restore
-#             ("default" means that value from ini file is used instead)
+# owner       "owner:owner": will be set as owner:group of webfiles on restore
+#             "default": means that the value from ini file is used instead
+#             Individual ownership serves to isolate vhosts with PHP pools from one another.
 # dbUser      database user which has access to the CMS database
 # dbPassWord  password of this database user
 #

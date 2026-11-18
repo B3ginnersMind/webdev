@@ -32,12 +32,12 @@ def dumpwebsite(p : Parameters, d : WebSiteData):
     dailydump = True
     backup(p, d, dailydump)
 
-def backup(params : Parameters, site : WebSiteData, sitedump : bool, altdir: str = "none"):
+def backup(params : Parameters, site : WebSiteData, dailydump : bool, altdir: str = "none"):
     """
     Arguments:
       params:     Parameters object with general settings
       data:       WebSiteData object containing the website data
-      sitedump:   True - daily dump, False - timed snapshot
+      dailydump:  True - daily dump, False - timed snapshot
       altdir:     If entered, alternative target directory
     """
     timer = t.TimerElapsed()
@@ -47,7 +47,7 @@ def backup(params : Parameters, site : WebSiteData, sitedump : bool, altdir: str
     # year-month-day_hour-min
     time = t.get_time_tag()
     tag = time
-    if sitedump:
+    if dailydump:
         tag = weekday
 
     # Define directories:
@@ -63,7 +63,7 @@ def backup(params : Parameters, site : WebSiteData, sitedump : bool, altdir: str
     # will a longterm backup be created?
     longtermZipArchive = 'none'
     useRemoteLocation = 'none'
-    if sitedump:
+    if dailydump:
         longtermZipArchive = get_longterm_archive(zipPath, site.siteName)
         useRemoteLocation = remoteLocation
     u.print_line()
@@ -103,7 +103,7 @@ def backup(params : Parameters, site : WebSiteData, sitedump : bool, altdir: str
            u.RUNNER.do(BAN_OTHERS_SINGLE + zipPath)
         print('Gzip archive written: ', zipPath)
         # no log on bulk backup
-        if not sitedump:
+        if not dailydump:
             logFile = params.get('logdir') + '/' + site.siteName + '.txt'
             u.append_logfile(logFile, tag + ' saved: ')
     else:
@@ -187,7 +187,7 @@ def remote_upload(zipArchive: str,
     Save to remote host if configured.
     SSL key must be present. For Hetzner's storagebox see
     https://docs.hetzner.com/de/robot/storage-box/backup-space-ssh-keys/
-    It is also ossible to save to a mounted storage device.
+    It is also possible to save to a mounted storage device.
     """
     print('Upload:               ', zipArchive)
     print('Upload started:       ', t.get_current_time())
