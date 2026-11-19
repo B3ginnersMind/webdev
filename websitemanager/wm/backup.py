@@ -51,21 +51,27 @@ def backup(params : Parameters, site : WebSiteData, dailydump : bool, altdir: st
         tag = weekday
 
     # Define directories:
-    wwwRoot = params.get('wwwroot')                # web files' root directory
-    remoteLocation = params.get('remotelocation')  # remote backup location
-    wwwDir = wwwRoot + '/' + site.wwwSubdir        # website files' directory
+    wwwRoot = params.get('wwwroot')               # web files' root directory
+    remoteLocation = params.get('remotelocation') # remote backup location
+    pushToRemote = params.get('remotebackups')    # push backups to remote location?
+    wwwDir = wwwRoot + '/' + site.wwwSubdir       # website files' directory
     backupDir = get_archive_dir(params, tag, altdir) # backup archive target dir
 
     # Database and archive files
     zipArchive = site.siteName + '.' + tag + '.tar.gz'
     zipPath = backupDir + '/' + zipArchive
 
-    # will a longterm backup be created?
+    # Will a longterm backup be created?
     longtermZipArchive = 'none'
-    useRemoteLocation = 'none'
     if dailydump:
         longtermZipArchive = get_longterm_archive(zipPath, site.siteName)
+    # Will a backup be pushed to a remote location?
+    useRemoteLocation = 'none'
+    onlyRemote = 'false'  # keep only the remote backup?
+    if remoteLocation != 'none' and pushToRemote == 'true':
         useRemoteLocation = remoteLocation
+        onlyRemote = params.get('onlyremote')         
+
     u.print_line()
     print('Script started:       ', t.get_current_time())
     print('Time tag:             ', tag)
@@ -75,6 +81,7 @@ def backup(params : Parameters, site : WebSiteData, dailydump : bool, altdir: st
     print('Backup directory:     ', backupDir)
     print('Gzip archive written: ', zipArchive)
     print('Remote backup path:   ', useRemoteLocation)
+    print('Only remote backup:   ', onlyRemote)
     print('Longterm archive:     ', longtermZipArchive)
     
     # ========== Check that www directory exists ===================
@@ -85,6 +92,7 @@ def backup(params : Parameters, site : WebSiteData, dailydump : bool, altdir: st
 
     # ========== Create tar.gz archive ===================
     # rename archive as longterm archive if applicable
+    longtermArchivePath = 'none'
     if longtermZipArchive != 'none':
         longtermArchivePath = backupDir + '/' + longtermZipArchive
         print('Replacing:', zipPath, longtermArchivePath)
@@ -102,16 +110,35 @@ def backup(params : Parameters, site : WebSiteData, dailydump : bool, altdir: st
         if params.get('wwwbanothers') == 'true':
            u.RUNNER.do(BAN_OTHERS_SINGLE + zipPath)
         print('Gzip archive written: ', zipPath)
-        # no log on bulk backup
-        if not dailydump:
-            logFile = params.get('logdir') + '/' + site.siteName + '.txt'
-            u.append_logfile(logFile, tag + ' saved: ')
     else:
         u.abort('Gzip archive missing: ', zipPath)
 
+    logFile = params.get('logdir') + '/' + site.siteName + '.txt'
+
+    comment = ''   # query log comment
+    if params.get('querylogmsg') == 'false':
+        comment = 'automatic mode'
+    # Never log daily bulk backups, log only for snapshots:
+    def appendLog(msg: str):
+        if not dailydump:
+            u.append_logfile(logFile, msg, comment)
+
+    appendLog(tag + ' saved: ')
     scp = params.get('scp')
     if useRemoteLocation != 'none':
-        remote_upload(zipArchive, longtermZipArchive, backupDir, scp, useRemoteLocation)
+        print('Upload:               ', zipArchive)
+        print('Upload started:       ', t.get_current_time())
+        u.RUNNER.do(scp + ' -p ' + zipPath + ' ' + remoteLocation + '/' + zipArchive)
+        if longtermArchivePath != 'none':
+            print('Upload:               ', longtermZipArchive)
+            print('Upload started:       ', t.get_current_time())
+            u.RUNNER.do(scp + ' -p ' + longtermArchivePath + ' ' 
+                        + remoteLocation + '/' + longtermZipArchive)
+        appendLog(tag + ' pushed: ')
+        if onlyRemote == 'true':
+           print('Remove local backup:  ', zipPath)
+           u.RUNNER.do('rm ' + zipPath)
+           appendLog(tag + ' tidied: ')
 
     timer.show_total_elapsed('Backup time elapsed')
     print('Finished:             ', t.get_current_time())
@@ -185,9 +212,6 @@ def remote_upload(zipArchive: str,
                   remoteLocation: str):
     """
     Save to remote host if configured.
-    SSL key must be present. For Hetzner's storagebox see
-    https://docs.hetzner.com/de/robot/storage-box/backup-space-ssh-keys/
-    It is also possible to save to a mounted storage device.
     """
     print('Upload:               ', zipArchive)
     print('Upload started:       ', t.get_current_time())

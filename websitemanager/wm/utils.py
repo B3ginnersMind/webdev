@@ -159,9 +159,10 @@ def delete_file(file: str):
     if os.path.isfile(file):
         os.remove(file)
 
-def append_logfile(logFile: str, tag: str):
+def append_logfile(logFile: str, tag: str, comment: str=''):
     print('action:', tag)
-    comment = input('Add comment to action for logfile:  ')
+    if comment == '':
+        comment = input('Add comment to action for logfile:  ')
     with open(logFile, 'a') as f:
         f.write(tag + comment + '\n')
     print('Comment added in:     ', logFile)

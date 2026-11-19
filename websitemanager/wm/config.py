@@ -14,13 +14,13 @@ class Parameters:
         self.config.read(config_file)
         self.params = ['runasroot', 'scp', 'sql', 'sqldump', 'sqldumpoptions', 
                        'sqlmainuser', 'sqlmainpw', 'sitedumpdir', 'snapshotdir', 
-                       'logdir', 'wwwroot', 'wwwusergroup', 'wwwbanothers', 
-                       'remotelocation']
+                       'logdir', 'querylogmsg', 'wwwroot', 'wwwusergroup', 
+                       'wwwbanothers', 'remotelocation', 'remotebackups', 'onlyremote']
         self.checkParams()
 
     def show(self):
         print_line()
-        print('content of parameter table "' + self.config_file + '":')
+        print('content of parameter file "' + self.config_file + '":')
         maxParamLength = 0
         for p in self.params:
             maxParamLength = max(maxParamLength, len(p))

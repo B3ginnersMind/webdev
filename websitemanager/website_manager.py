@@ -47,7 +47,7 @@ import wm.utils as u
 from wm.utils import Operation
 from wm.websites import WebSiteTable
 from wm.config import Parameters
-__version__ = "1.8.0"
+__version__ = "1.9.0"
 
 p = argparse.ArgumentParser(description=__doc__,
                # formatter used to preserve the raw doc format
@@ -55,6 +55,8 @@ p = argparse.ArgumentParser(description=__doc__,
 
 g = p.add_mutually_exclusive_group()
 g.add_argument("-a", "--saveall", help="batch backup of all websites", 
+               action="store_true")
+g.add_argument("-d", "--display", help="display config and website table",
                action="store_true")
 g.add_argument("-s", "--snapshot", help="make a time-stamped snapshot", 
                action="store_true")
@@ -121,11 +123,15 @@ print('Current working directory:', os. getcwd())
 # create congiguration table objects
 websites = WebSiteTable(websitesfile)
 numSites = websites.getNumWebsites()
-
 params = Parameters(paramsfile)
+
+if (args.display):
+    params.show()
+    websites.show()
+    quit()
+
 if params.get('runasroot') == 'true':
     u.check_root_user()
-
 if mode == Operation.UNKNOWN:
     print('Select task:')
     print(Operation.UNKNOWN.value, ': abort')
