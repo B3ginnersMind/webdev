@@ -35,6 +35,42 @@ def is_valid_targz(filepath: Path | str) -> bool:
         logging.error(f"Archive with unknown Exception: {type(e).__name__}")
         return False
 
+def url_exists(url: str, timeout: float = 10.0) -> bool:
+    """
+    Check whether a URL exists without downloading its content.
+    Returns True for a 2xx/3xx answer, False for 4xx/5xx or network errors.
+    Example:
+        url_exists("https://releases.wikimedia.org/mediawiki/1.43/mediawiki-1.43.12.tar.gz")
+    """
+    headers = {
+        # Same user agent as the download functions, avoids 403
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) MediaWiki-updater/1.0",
+        "Accept": "*/*",
+        "Connection": "close",
+    }
+    # First try HEAD (headers only). Fallback: GET of the first byte only,
+    # so a server rejecting HEAD does not cause a full archive download.
+    attempts: list[tuple[str, dict[str, str]]] = [
+        ("HEAD", headers),
+        ("GET", {**headers, "Range": "bytes=0-0"}),
+    ]
+    for method, request_headers in attempts:
+        req = urllib.request.Request(url, method=method, headers=request_headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                logging.debug(f"url_exists {method} {url}: HTTP {response.status}")
+                return 200 <= response.status < 400
+        except HTTPError as e:
+            logging.debug(f"url_exists {method} {url}: HTTP {e.code}")
+            # Some servers reject HEAD; retry with GET in these cases
+            if method == "HEAD" and e.code in (403, 405, 501):
+                continue
+            return False
+        except (URLError, TimeoutError, socket.timeout, ConnectionError) as e:
+            logging.warning(f"url_exists {method} {url}: network error {e}")
+            return False
+    return False
+
 def download_mediawiki_archive(url: str, target_path: Path) -> None:
     req = urllib.request.Request(
         url,
@@ -162,6 +198,9 @@ def get_mediawiki_release(d: UpdateData) -> None:
     url = (
         f"{const.MEDIAWIKI_RELEASE_BASE_URL}1.{d.release_new.major}/{filename}"
     )
+    if not url_exists(url):
+        logging.info(f"Mediawiki archive {filename} still not available.")
+        quit()
 
     target_folder = d.mw_basefolder_new
     os.makedirs(target_folder, exist_ok=True)
