@@ -3,6 +3,11 @@
 # Usage: g_new_feature_branch.sh <branch-name>
 set -euo pipefail
 
+if [[ $EUID -eq 0 ]]; then
+    echo "Error: do not run this script with sudo (root has no GitHub SSH key)." >&2
+    exit 1
+fi
+
 main_branch="main"
 
 if [[ $# -ne 1 || -z "$1" ]]; then

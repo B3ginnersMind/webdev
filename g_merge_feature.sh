@@ -3,6 +3,11 @@
 # main (fast-forward) and push both branches.
 set -euo pipefail
 
+if [[ $EUID -eq 0 ]]; then
+    echo "Error: do not run this script with sudo (root has no GitHub SSH key)." >&2
+    exit 1
+fi
+
 main_branch="main"
 
 git rev-parse --is-inside-work-tree >/dev/null
