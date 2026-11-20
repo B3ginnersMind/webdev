@@ -81,7 +81,8 @@ def copy_live_site_data(src_dir: Path, dst_dir: Path) -> None:
     src_dir is the root folder of the live Mediawiki.
     .htaccess, LocalSettings.php, images and txt files 
     are copied from src_dir to dst_dir if they exist in src_dir.
-    Foldere tree src_dir/images is copied to dst_dir/images.
+    Folder tree src_dir/images is copied to dst_dir/images.
+    If a folder src_dir/files exists, it is also copied.
     """
     logging.info(const.SHORT_LINE + f" copy_live_site_data:")
     logging.info(f"Source directory: {src_dir}")
@@ -109,6 +110,18 @@ def copy_live_site_data(src_dir: Path, dst_dir: Path) -> None:
     logging.info(f"Copying images folder from: {src_images_dir}")
     logging.info(f"To: {dst_images_dir}")
     shutil.copytree(src_images_dir, dst_images_dir)
+
+    src_files_dir = src_dir / "files"
+    if src_files_dir.is_dir():
+        dst_files_dir = dst_dir / "files"
+        if dst_files_dir.exists():
+            logging.warning(f"{dst_files_dir} already exists!")
+            logging.warning(f"{src_files_dir} will not be copied!")
+        else:
+            logging.info(f"Copying files folder from: {src_files_dir}")
+            logging.info(f"To: {dst_files_dir}")
+            shutil.copytree(src_files_dir, dst_files_dir)
+
     logging.info(const.LONG_LINE)
 
 def fix_permissions_mw_folder_new(d: UpdateData):

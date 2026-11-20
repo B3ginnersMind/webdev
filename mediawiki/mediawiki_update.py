@@ -14,7 +14,7 @@ group_owner = www-data
 dir_mode = 0o750
 file_mode = 0o640
 """
-__version__ = "1.10.5"
+__version__ = "1.11.0"
 import argparse, logging, os, platform
 from pathlib import Path
 import mu.utils as utils
