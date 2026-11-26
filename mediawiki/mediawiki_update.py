@@ -9,6 +9,7 @@ __version__ = "2.0.0"
 import argparse, logging, os, platform
 from pathlib import Path
 import mu.utils as utils
+import mu.constants as const
 from mu.globals import update_data
 from mu.mediawiki_fetcher import get_mediawiki_release
 from mu.mediawiki_version_detector import detect_mediawiki_version
@@ -107,6 +108,8 @@ def main():
     if args.config:
         ini_file = Path(args.config)
 
+    logging.info(const.UNDER_LINE)
+    logging.info(const.LONG_LINE)
     logging.info("Starting Mediawiki update")
     update(ini_file, args.section)
 

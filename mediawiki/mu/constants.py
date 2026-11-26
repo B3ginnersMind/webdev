@@ -9,5 +9,6 @@ ARCHIVE_CITIZEN_SKIN = "Citizen.zip"
 CITIZEN_NAME = "Citizen"
 # Logging line constants
 SHORT_LINE = "=" * 50
+UNDER_LINE = "_" * 85
 LONG_LINE = "=" * 85
 THIN_LINE = "-" * 85
