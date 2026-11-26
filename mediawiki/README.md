@@ -6,6 +6,10 @@
 
 - **Version 1.10:** MediaWiki releases with minor=0  may be installed.
 - **Version 2.0:** 
+  - Refactored mediawiki_update.py to utilize global update_data for configuration management.
+  - Added Composer command support for dependency management during updates.
+  - Improved error handling for missing maintenance scripts and vendor package checks.
+  - Enhanced logging for better traceability during the update process.
   - If checkComposerLockUpToDate.php fails, "composer update --no-dev" is called. See also https://phabricator.wikimedia.org/T445593
   - The working directory for the webfiles setup is now a temporary folder such as /tmp/mw_update_xxxxxx. The base folder for the archive downloads will still persist.
 
