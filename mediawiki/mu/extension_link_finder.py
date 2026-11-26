@@ -2,6 +2,7 @@ import logging, requests
 from html.parser import HTMLParser
 from urllib.parse import urljoin
 import mu.constants as const
+from mu.globals import update_data
 
 class LinkParser(HTMLParser):
     def __init__(self, base_url: str, prefix: str):

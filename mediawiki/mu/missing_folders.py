@@ -1,20 +1,20 @@
 import logging
 from pathlib import Path
-from mu.dataclasses import UpdateData
 import mu.constants as const
 import mu.utils as utils
+from mu.globals import update_data
 
-def get_missing_folders(d: UpdateData, subfolder: str) -> list[str]:
+def get_missing_folders(subfolder: str) -> list[str]:
     """
     Iterates through all subfolders of UpdateData.mw_folder_live/subfolder
     and checks if they exist in UpdateData.mw_basefolder_new/subfolder.
     Returns a list of missing folder names.
     """
     logging.info(const.SHORT_LINE + f" get_missing_folders: {subfolder}")
-    base_live: Path =  d.mw_folder_live / subfolder
-    base_new: Path = d.mw_folder_new / subfolder
-    logging.info(f"Live release    : {d.mw_folder_live}")
-    logging.info(f"New release     : {d.mw_folder_new}" )
+    base_live: Path =  update_data.mw_folder_live / subfolder
+    base_new: Path = update_data.mw_folder_new / subfolder
+    logging.info(f"Live release    : {update_data.mw_folder_live}")
+    logging.info(f"New release     : {update_data.mw_folder_new}" )
     logging.info(f"Tested subfolder: {subfolder}")
     logging.info("Which subfolders are missing in the new release?")
 

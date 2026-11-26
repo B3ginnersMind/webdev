@@ -1,10 +1,11 @@
 #-------------------------------------------------------------------------------
 # If you copy this file to 'mediawiki_update.ini' you get the default ini file.
-# Then uncomment and edit the section [mywebsite] below:
+# Then uncomment and edit the section [mysite] below:
 # - mw_folder_live: the root webfolder of your Mediawiki
-# - mw_basefolder_new: where to save the new Mediawiki release
+# - mw_basefolder_new: where to save the new Mediawiki release downloads
 # - release_new: the required new Mediawiki release
 # - php_command: php interpreter command compatible to new Mediawiki
+# - composer_command: composer command in case of problems with vendor packages
 # Permissions:
 # - user_owner: required owner of the webfiles tree
 # - group_owner: required group owner of the webfiles tree
@@ -26,8 +27,9 @@
 #[mysite]
 #mw_folder_live = /var/www/mywebsite
 #mw_basefolder_new = /home/user/mediawiki
-#release_new = 1.45.1
-#php_command = php8.2
+#release_new = 1.46.3
+#php_command = php8.3
+#composer_command = composer
 #user_owner = www-data
 #group_owner = www-data
 #dir_mode = 0o750

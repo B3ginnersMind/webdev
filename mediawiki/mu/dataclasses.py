@@ -54,6 +54,7 @@ class UpdateData:
    release_new: Release = field(default_factory=lambda: _UNSET_RELEASE)
    mw_folder_new: Path = field(default_factory=lambda: _UNSET_PATH)
    php_command: str = "php"
+   composer_command: str = "composer"
    user_owner: str = "www-data"
    group_owner: str = "www-data"
    dir_mode: int = int(0o750)
@@ -78,11 +79,12 @@ class UpdateData:
    def show(self) -> None:
       logging.info(f"Live folder: {self.mw_folder_live}")
       logging.info(f"Live Mediawiki version: {self.release_live}")
-      logging.info(f"Base folder of new release: {self.mw_basefolder_new}")
+      logging.info(f"Base download folder: {self.mw_basefolder_new}")
       logging.info(f"Requested release: {self.release_new}")
       if self.mw_folder_new != _UNSET_PATH:
          logging.info(f"New folder after download: {self.mw_folder_new}")
       logging.info(f"PHP command: {self.php_command}")
+      logging.info(f"composer command: {self.composer_command}")
       logging.info(f"Owner: {self.user_owner}")
       logging.info(f"Group: {self.group_owner}")
       logging.info(f"Directory permissions: {self.dir_mode}")

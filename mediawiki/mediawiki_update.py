@@ -1,24 +1,15 @@
 #!/usr/bin/env python
 """
 Update a Mediawiki installation. Also perform the database update.
-Input data is taken from a section of a config file.
-See file 'mediawiki_update.txt'. Example for 'mediawiki_update.ini':
-
-[mysite]
-mw_folder_live = /var/www/mywebsite
-mw_basefolder_new = /home/user/mediawiki
-release_new = 1.45.1
-php_command = php8.2
-user_owner = www-data
-group_owner = www-data
-dir_mode = 0o750
-file_mode = 0o640
+Input data is taken from a section of an INI config file.
+The default INI file is 'mediawiki_update.ini'.
+See the template file 'mediawiki_update.txt'. 
 """
-__version__ = "1.11.0"
+__version__ = "2.0.0"
 import argparse, logging, os, platform
 from pathlib import Path
 import mu.utils as utils
-from mu.dataclasses import UpdateData
+from mu.globals import update_data
 from mu.mediawiki_fetcher import get_mediawiki_release
 from mu.mediawiki_version_detector import detect_mediawiki_version
 from mu.missing_folders import get_missing_folders
@@ -49,49 +40,53 @@ def update(config_path: Path, config_section: str):
         logging.warning(f"Skript not run as root. Proceed anyway?")
         utils.query_continue()
 
-    data: UpdateData = utils.read_config(config_path, config_section)
-    data.test_input()
-    data.release_live = detect_mediawiki_version(data.mw_folder_live)
-    data.show()
-    data.test_before_update()
+    utils.read_update_data_config(config_path, config_section)
+    update_data.test_input()
+    update_data.release_live = detect_mediawiki_version(update_data.mw_folder_live)
+    update_data.show()
+    update_data.test_before_update()
 
     logging.info("Files of live website will be updated, as will its database.")
     logging.info("Have you made a backup yet? Procceed with the update?")
     utils.query_continue()
 
-    get_mediawiki_release(data)
-    detected_new_release = detect_mediawiki_version(data.mw_folder_new)
-    if detected_new_release != data.release_new:
+    get_mediawiki_release()
+    detected_new_release = detect_mediawiki_version(update_data.mw_folder_new)
+    if detected_new_release != update_data.release_new:
         logging.error(
             "Version mismatch: requested %s but got %s",
-            data.release_new,
+            update_data.release_new,
             detected_new_release
         )
         utils.error_exit("Version mismatch after download")
 
+    # Do the the maintenance skripts exist? If not: error exit.
+    skripts = ["run.php", "checkComposerLockUpToDate.php", "update.php"]
+    utils.check_maintenance_scripts(skripts)
+
     # which extensions are missing in the new code base?
-    missing_extensions = get_missing_folders(data, "extensions")
+    missing_extensions = get_missing_folders("extensions")
     # which skins are missing in the new code base?
-    missing_skins = get_missing_folders(data, "skins")
+    missing_skins = get_missing_folders("skins")
+    # fetch missing components
+    fetch_missing_extensions(missing_extensions)
+    fetch_missing_skins(missing_skins)
 
-    fetch_missing_extensions(data, missing_extensions)
-    fetch_missing_skins(data, missing_skins)
-    utils.copy_live_site_data(data.mw_folder_live, data.mw_folder_new)
-
-    # Do the the database update skripts exist?
-    location = str(data.mw_folder_new / "maintenance")
-    skripts = [location + "/run.php", location + "/update.php"]
-    status = [os.path.exists(f) for f in skripts]
-    if not (all(status)):
-        logging.error("run.php or update.php skript missing in maintenance folder.")
-        quit()
-
+    # import data from the live website
+    utils.copy_live_site_data(update_data.mw_folder_live, update_data.mw_folder_new)
     # run chown and chmod for new Mediawiki folder
-    utils.fix_permissions_mw_folder_new(data)
-    utils.exchange_live_new_mw_folder(data)
+    utils.chown_chmod_of_dir_tree(update_data.mw_folder_new)
+    # utils.fix_permissions_mw_folder_new()
 
+    # do the libraries in vendor/ match composer.json?
+    utils.run_checkComposerOk()
+
+    # go live
+    utils.exchange_live_new_mw_folder()
     # run database update
-    utils.run_php(data, str(data.mw_folder_live) + "/maintenance/run.php update")
+    utils.run_php(str(update_data.mw_folder_live) + "/maintenance/run.php update")
+    # tidy up the temporary work directory
+    utils.clean_work_dir()
 
 def main():
     p = argparse.ArgumentParser(

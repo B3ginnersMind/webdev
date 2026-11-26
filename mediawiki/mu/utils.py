@@ -1,9 +1,12 @@
 
-import configparser, grp, logging, os, platform, pwd, shutil, zipfile
+import configparser, grp, logging, os, platform, pwd
+import shutil, tempfile, zipfile
 import mu.constants as const
+from mu.globals import update_data
+from mu.dataclasses import Release
 from subprocess import run
 from pathlib import PurePosixPath, Path
-from mu.dataclasses import Release, UpdateData
+temp_work_dir: Path | None = None
 
 def query_continue():
     ch = input('Enter q to abort or other key to continue: ')
@@ -17,15 +20,64 @@ def error_exit(reason: str, error_code: str=""):
     logging.error("Exiting...")
     quit()
 
-def read_config(config_path: Path, section: str = "settings") -> UpdateData:
+def chown_chmod_of_dir_tree(folder: Path) -> None:
     """
-    Read input data from the config file. This is an example config:
+    Adjust the permissions for the webfile tree (owner and mode).
+    Take the values from the ini file. Owner change skipped without sudo!
+    """
+    if platform.system() != 'Linux':
+        return
+    if not folder.is_dir():
+        error_exit(f"{folder} is not a directory")
+    do_chown = os.getuid() == 0
+    logging.info(f"Fix permissions of folder tree: {folder}")
 
-    # comment about the config
-    [settings]
-    mw_folder_live = "/var/www/newhomoeopedia"
-    mw_basefolder_new = "/home/koerkel/cms/mediawiki"
-    release_new = "1.45.1"
+    if not do_chown:
+        logging.warning(f"Skipping {folder} owner fix since skript not run as root.")
+    else: # Resolve uid and gid
+        user = update_data.user_owner
+        group = update_data.group_owner
+        try:
+            uid = pwd.getpwnam(user).pw_uid 
+            gid = grp.getgrnam(group).gr_gid
+            os.chown(folder, uid, gid)   # root folder
+            for p in folder.rglob("*"):  # walk directory tree
+                os.chown(p, uid, gid)
+        except (PermissionError, KeyError) as e:
+            error_exit(f"Cannot set owner {user}:{group} for {folder}", str(e))
+
+    os.chmod(folder, update_data.dir_mode)
+    for p in folder.rglob("*"):
+        if p.is_dir():
+            os.chmod(p, update_data.dir_mode)
+        else:
+            os.chmod(p, update_data.file_mode)
+
+def create_work_dir() -> Path:
+    """
+    Create a temp directory that the caller must remove.
+    Owner:group and permissions are adjusted according to the input settings.
+    Thus requires root privileges unless the owner does not change.
+    """
+    global temp_work_dir
+    if temp_work_dir is not None and temp_work_dir.exists():
+        return temp_work_dir
+    temp_work_dir = Path(tempfile.mkdtemp(prefix="mw_update_"))
+    chown_chmod_of_dir_tree(temp_work_dir)
+    return temp_work_dir    
+
+def clean_work_dir() -> None:
+    global temp_work_dir
+    if temp_work_dir is None:
+        return
+    if temp_work_dir.exists() and temp_work_dir.name.startswith("mw_update_"):
+        shutil.rmtree(temp_work_dir)
+    temp_work_dir = None
+
+def read_update_data_config(config_path: Path, section: str = "settings") -> None:
+    """
+    Read the input data from the ini config file. 
+    See mediawiki_update.txt for details of the files's format.
     """
     logging.info(f"Reading configuration from: {config_path}")
     logging.info(f"Configuration section: {section}")
@@ -33,24 +85,25 @@ def read_config(config_path: Path, section: str = "settings") -> UpdateData:
         error_exit(f"Configuration file not found: {config_path}")
     config = configparser.ConfigParser()
     config.read(config_path)
-    data: UpdateData = UpdateData()
-    data.mw_folder_live = Path(config.get(section, "mw_folder_live"))
-    data.mw_basefolder_new = Path(config.get(section, "mw_basefolder_new"))
-    data.release_new = Release(config.get(section, "release_new"))
-    data.php_command = config.get(section, "php_command")
-    data.user_owner = config.get(section, "user_owner")
-    data.group_owner = config.get(section, "group_owner")
+    update_data.mw_folder_live = Path(config.get(section, "mw_folder_live"))
+    update_data.mw_basefolder_new = Path(config.get(section, "mw_basefolder_new"))
+    update_data.release_new = Release(config.get(section, "release_new"))
+    update_data.php_command = config.get(section, "php_command")
+    update_data.composer_command = config.get(section, "composer_command", 
+                                              fallback="composer")
+    update_data.user_owner = config.get(section, "user_owner")
+    update_data.group_owner = config.get(section, "group_owner")
     # int(value, 0):
     # Base 0 means "auto-detect the base from the prefix"
-    data.dir_mode = int(config.get(section, "dir_mode"), 0)
-    data.file_mode = int(config.get(section, "file_mode"), 0)
-    return data
+    update_data.dir_mode = int(config.get(section, "dir_mode"), 0)
+    update_data.file_mode = int(config.get(section, "file_mode"), 0)
+
 
 def remtree(path: Path) -> None:
     """Recursively remove a directory tree."""
     if path.is_dir():
         logging.warning(f"Removing already existing folder: {path}")
-        shutil.rmtree(str(path))
+        shutil.rmtree(path)
     elif path.is_file():
         error_exit(f"Expected directory but found file: {path}")
 
@@ -124,74 +177,102 @@ def copy_live_site_data(src_dir: Path, dst_dir: Path) -> None:
 
     logging.info(const.LONG_LINE)
 
-def fix_permissions_mw_folder_new(d: UpdateData):
-    """
-    Adjust the permissions for the webfile tree (owner and mode).
-    Take the values frim the ini file. Owner change skipped without sudo!
-    """
-    if platform.system() != 'Linux': # type: ignore
-        return
-    do_chown = os.getuid() == 0      # type: ignore
-    folder: Path = d.mw_folder_new
-    logging.info(f"Fix permissions of folder tree: {folder}")
-    if not do_chown:
-        logging.warning(f"Skipping owner fix since skript not run as root.")
-    if not folder.is_dir():
-        error_exit(f"{folder} is not a directory")
-    if do_chown: # Resolve uid and gid
-        uid = pwd.getpwnam(d.user_owner).pw_uid  # type: ignore
-        gid = grp.getgrnam(d.group_owner).gr_gid # type: ignore
-    # Change root folder
-    os.chmod(folder, d.dir_mode)
-    if do_chown: os.chown(folder, uid, gid)      # type: ignore
-    # Walk directory tree
-    for p in folder.rglob("*"):
-        if do_chown: os.chown(p, uid, gid)      # type: ignore
-        if p.is_dir():
-            os.chmod(p, d.dir_mode)
-        else:
-            os.chmod(p, d.file_mode)
-
-def exchange_live_new_mw_folder(d: UpdateData):
+def exchange_live_new_mw_folder():
     """
     Move the live folder to a backup folder.
     Move the new folder to the live folder path.
     """
     logging.info(const.SHORT_LINE + " exchange_live_new_mw_folder:")
-    save_base_dir = d.mw_basefolder_new / "backup"
+    save_base_dir = update_data.mw_basefolder_new / "backup"
     os.makedirs(save_base_dir, exist_ok=True)
-    save_dir = save_base_dir / d.mw_folder_live.name
+    save_dir = save_base_dir / update_data.mw_folder_live.name
     remtree(save_dir)
-    logging.info(f"Move: {d.mw_folder_live}")
+    logging.info(f"Move: {update_data.mw_folder_live}")
     logging.info(f"To: {save_dir}")
-    shutil.move(str(d.mw_folder_live), str(save_dir))
-    logging.info(f"Move: {d.mw_folder_new}")
-    logging.info(f"To: {d.mw_folder_live}")
-    shutil.move(str(d.mw_folder_new), str(d.mw_folder_live))
+    shutil.move(str(update_data.mw_folder_live), str(save_dir))
+    logging.info(f"Move: {update_data.mw_folder_new}")
+    logging.info(f"To: {update_data.mw_folder_live}")
+    shutil.move(str(update_data.mw_folder_new), str(update_data.mw_folder_live))
     logging.info(const.LONG_LINE)
 
-def run_php(d: UpdateData, php_script_call: str):
+def check_maintenance_scripts(skripts: list[str]):
     """
-    Run a PHP skript.
-    The interpreter command is taken from the ini file.
+    Exit the operation if one of the required PHP scripts in the 
+    maintenance folder of the new Mediawiki is missing.
+    """
+    ok = True
+    for script in skripts:
+        scriptPath = update_data.mw_folder_new / "maintenance" / script
+        if not scriptPath.is_file():
+            logging.error(f"{script} missing in maintenance folder.")
+            ok = False
+    if not ok:
+        quit()
+
+def run_php(php_script_call: str, err_exit: bool = True) -> int:
+    """
+    Run a PHP skript. The PHP interpreter command is taken from the ini file.
     'php_script_call' contains the actual PHP commands.
+    If 'err_exit' is False, a non-zero exit code does not cause a program exit;
+    the result.returncode is given back instead.
     """
     logging.info(const.SHORT_LINE + " run_php:")
-    command: list[str] = []
-    command.append(d.php_command)
-    command.extend(php_script_call.split(" "))
-
-    plain_command = ""
-    for token in command:
-        plain_command += token + " "
-    logging.info(f"Running command: {plain_command}")
-
-    result = run(command, capture_output=True, text=True, check=True)
-    str_len = len(result.stdout)
-    post_fix = ""
-    if str_len > 0:
-        c = result.stdout[str_len-1]
-        if c != "\n":
-            post_fix = "\n"
-    logging.info("Result:\n\n" + result.stdout + post_fix)
+    command: list[str] = [update_data.php_command, *php_script_call.split(" ")]
+    logging.info(f"Running command: {' '.join(command)}")
+    ret_code = run_subprocess(command)
+    if err_exit and ret_code != 0:
+        error_exit("php command failed:", error_code=f"(exit code {ret_code})")
     logging.info(const.LONG_LINE)
+    return ret_code
+
+# ["update", "--no-dev"])
+def run_composer(composer_args: list[str], err_exit: bool = True) -> int:
+    logging.info(const.SHORT_LINE + " run_composer:")
+    # custom_env = os.environ | {"COMPOSER_ROOT_VERSION": str(update_data.release_new)}
+    # root_version = {"COMPOSER_ROOT_VERSION": str(update_data.release_new)}
+    root_version = "COMPOSER_ROOT_VERSION=" + str(update_data.release_new)
+    comp = update_data.composer_command
+    command: list[str] = []
+    if os.getuid() == 0:
+        command.extend(["sudo", "-u", update_data.user_owner])
+    # sudo -u www-data env COMPOSER_ROOT_VERSION=1.43.12 composer --version
+    command.extend(["env", root_version])
+    command.append(comp)
+    command.extend(composer_args)
+
+    cwd = os.getcwd()
+    logging.info(f"Go to folder: {update_data.mw_folder_new}")
+    os.chdir(update_data.mw_folder_new)
+    logging.info(f"Running command: {' '.join(command)}")
+    ret_code = run_subprocess(command)
+    
+    os.chdir(cwd)
+    if err_exit and ret_code != 0:
+        error_exit("composer failed:", error_code=f"(exit code {ret_code})")
+    logging.info(const.LONG_LINE)
+    return ret_code
+
+def run_subprocess(command: list[str]) -> int:
+    """
+    Run a subprocess command and log stdout and stderr. 
+    """
+    result = run(command, capture_output=True, text=True)
+    if result.stdout.strip():
+        logging.info("Result:\n\n" + result.stdout.rstrip("\n") + "\n")
+    # drop blank (whitespace-only) lines from stderr
+    stderr_lines = [line for line in result.stderr.splitlines() if line.strip()]
+    if stderr_lines:
+        logging.info("Stderr:\n\n" + "\n".join(stderr_lines) + "\n")
+    return result.returncode
+
+def run_checkComposerOk():
+    run_script = update_data.mw_folder_new / "maintenance" / "run.php"
+    ret_code = run_php(f"{run_script} checkComposerLockUpToDate", err_exit=False)
+    if ret_code == 0:
+        return
+    logging.error("Invalid composer configuration encountered!")
+
+    ret_code = run_composer(["update", "--no-dev"], err_exit=True)
+    if ret_code == 0:
+        return
+    error_exit("composer failed:", error_code=f"(exit code {ret_code})")

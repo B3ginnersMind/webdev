@@ -6,8 +6,8 @@ import urllib.request, gzip, zlib
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 import mu.utils as utils
-from mu.dataclasses import UpdateData
 import mu.constants as const
+from mu.globals import update_data
 
 def is_valid_targz(filepath: Path | str) -> bool:
     """
@@ -174,7 +174,7 @@ def download_mediawiki_archive_robust(url: str, target_path: Path, max_retries: 
     
     utils.error_exit(f"Download nach {max_retries} Versuchen fehlgeschlagen.")
 
-def get_mediawiki_release(d: UpdateData) -> None:
+def get_mediawiki_release() -> None:
     """
     Download MediaWiki release archive in a robust way.
     Extract archive and stores everything into UpdateData.mw_basefolder_new. 
@@ -183,28 +183,28 @@ def get_mediawiki_release(d: UpdateData) -> None:
         UpdateData.mw_basefolder_new = Path("/home/user")
     Downloads archive /home/user/mediawiki-1.44.3.tar.gz
     Extracts archive into:
-        UpdateData.mw_folder_new <- /home/user/mediawiki-1.44.3/
+        UpdateData.mw_folder_new = /tmp/mw_update_xxxxxx/mediawiki-1.44.3/
 
     Features:
     -  Sets *valid user agent* (prevents 403)
     -  Streams large files (no RAM problem)
-    -  Creates target directory automatically
+    -  Creates target directories automatically
     -  Clear error messages
     -  No external libraries
     """
-    logging.info(const.SHORT_LINE + f" get_mediawiki_release: {d.release_new}")
-    filename = str(f"mediawiki-{d.release_new}.tar.gz")
+    logging.info(const.SHORT_LINE + f" get_mediawiki_release: {update_data.release_new}")
+    filename = str(f"mediawiki-{update_data.release_new}.tar.gz")
     logging.info(f"Requested Mediawiki archive: {filename}")
     url = (
-        f"{const.MEDIAWIKI_RELEASE_BASE_URL}1.{d.release_new.major}/{filename}"
+        f"{const.MEDIAWIKI_RELEASE_BASE_URL}1.{update_data.release_new.major}/{filename}"
     )
     if not url_exists(url):
         logging.info(f"Mediawiki archive {filename} still not available.")
         quit()
 
-    target_folder = d.mw_basefolder_new
-    os.makedirs(target_folder, exist_ok=True)
-    archive_path: Path = target_folder / filename
+    download_folder = update_data.mw_basefolder_new
+    os.makedirs(download_folder, exist_ok=True)
+    archive_path: Path = download_folder / filename
     valid_archive_already_exists = False
     if archive_path.is_file():
         if is_valid_targz(archive_path):
@@ -227,16 +227,16 @@ def get_mediawiki_release(d: UpdateData) -> None:
     if not is_valid_targz(archive_path):
         utils.error_exit(f"Corrupted archive file download: {archive_path}")
 
-
-    d.mw_folder_new = target_folder / f"mediawiki-{d.release_new}"
-    utils.remtree(d.mw_folder_new)
+    work_folder = utils.create_work_dir()
+    update_data.mw_folder_new = work_folder / f"mediawiki-{update_data.release_new}"
+    utils.remtree(update_data.mw_folder_new)
 
     logging.info(f"Extract archive: {filename}") 
-    logging.info(f"Into folder: {target_folder}")
+    logging.info(f"Into folder: {work_folder}")
     with tarfile.open(archive_path, 'r:gz') as tar:
-        tar.extractall(path=target_folder)
-    if not d.mw_folder_new.is_dir():
-        utils.error_exit(f"Missing extracted Mediawiki folder: {d.mw_folder_new}")
+        tar.extractall(path=work_folder)
+    if not update_data.mw_folder_new.is_dir():
+        utils.error_exit(f"Missing extracted Mediawiki folder: {update_data.mw_folder_new}")
     else:
-        logging.info(f"Extracted Mediawiki folder exists: {d.mw_folder_new}")   
+        logging.info(f"Extracted Mediawiki folder exists: {update_data.mw_folder_new}")   
     logging.info(const.LONG_LINE)
