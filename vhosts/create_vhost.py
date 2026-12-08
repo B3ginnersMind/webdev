@@ -24,7 +24,8 @@ import os
 import shutil
 from pathlib import Path
 
-from vh.apache import configtest, enable_site, graceful, obtain_certificate
+from vh.apache import (certificate_exists, configtest, enable_site, graceful,
+                       obtain_certificate)
 from vh.checks import (check_content, check_dns, check_php, check_redirect,
                        get_server_ips, pick_test_ip)
 from vh.config import VhostConfig, load_config, show_config
@@ -113,9 +114,13 @@ def main() -> None:
         abort("index.html is not reachable via HTTP; no certificate requested.")
 
     header("Let's Encrypt certificate")
-    if not obtain_certificate(cfg):
+    if certificate_exists(cfg):
+        # Reusing the certificate avoids Let's Encrypt rate limits
+        query_continue("Use the existing certificate (no new request)?")
+    elif not obtain_certificate(cfg):
         abort("Certificate could not be obtained.")
-    ok(f"Certificate for {', '.join(cfg.hostnames)} available.")
+    else:
+        ok(f"Certificate for {', '.join(cfg.hostnames)} obtained.")
 
     header(f"HTTPS vhost {cfg.conf}")
     if not SSL_OPTIONS.is_file():

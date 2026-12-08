@@ -4,9 +4,10 @@ from pathlib import Path
 
 from vh.config import VhostConfig
 from vh.runner import print_output, run_cmd
-from vh.ui import abort, ok
+from vh.ui import abort, info, ok, warn
 
 LETSENCRYPT_LIVE = Path("/etc/letsencrypt/live")
+LETSENCRYPT_RENEWAL = Path("/etc/letsencrypt/renewal")
 GRACEFUL_WAIT_SECONDS = 2
 
 
@@ -35,6 +36,30 @@ def graceful() -> None:
         abort("apache2ctl graceful failed.")
     time.sleep(GRACEFUL_WAIT_SECONDS)
     ok("Apache reloaded gracefully.")
+
+
+def certificate_exists(cfg: VhostConfig) -> bool:
+    """Check for an existing certificate named ${server_name}.
+
+    If one exists, show certbot's details, warn if its domains differ
+    from ${server_name}/${server_alias}, and return True.
+    """
+    live_dir = LETSENCRYPT_LIVE / cfg.server_name
+    renewal_conf = LETSENCRYPT_RENEWAL / f"{cfg.server_name}.conf"
+    if not live_dir.exists() and not renewal_conf.exists():
+        return False
+    info(f"A certificate named {cfg.server_name} already exists:")
+    result = run_cmd(["certbot", "certificates", "--cert-name", cfg.server_name])
+    print_output(result)
+    cert_domains: set[str] = set()
+    for line in result.stdout.splitlines():
+        key, _, value = line.strip().partition(":")
+        if key == "Domains":
+            cert_domains = set(value.split())
+    if cert_domains and cert_domains != set(cfg.hostnames):
+        warn(f"Its domains ({', '.join(sorted(cert_domains))}) differ from "
+             f"the configured ones ({', '.join(cfg.hostnames)}).")
+    return True
 
 
 def obtain_certificate(cfg: VhostConfig) -> bool:
