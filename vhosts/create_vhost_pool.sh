@@ -1,12 +1,12 @@
 #!/bin/bash
 
-# Das Skript muss als root ausgeführt werden
+# The script must be run as root
 if [ "$EUID" -ne 0 ]; then
-  echo "❌ Bitte führe dieses Skript mit sudo oder als root aus!"
+  echo "(X) Please run this script using sudo!"
   exit 1
 fi
 
-# Hilfe-Anzeige, falls zu wenige Parameter übergeben wurden
+# Help message if too few parameters have been passed
 if [ "$#" -ne 5 ]; then
   echo "-------------------------------------------------------------------------------------------"
   echo "Usage: $0 <WEB_USER> <PHP_REL> <POOL_NAME> <DOCROOT> <VHOST_PATH>"
@@ -29,41 +29,42 @@ if [ "$#" -ne 5 ]; then
   exit 1
 fi
 
-# Parameter den Variablen zuweisen
+# Assign parameters to variables
 WEB_USER="$1"
 PHP_REL="$2"
 POOL_NAME="$3"
 DOCROOT="$4"
 VHOST="$5"
 
-echo "=== Starte vHost- und PHP-FPM-Konfiguration ==="
+echo "=== Start the vHost and PHP-FPM configuration ==="
 echo "User:      $WEB_USER"
 echo "PHP-Rel:   $PHP_REL"
 echo "Pool:      $POOL_NAME"
 echo "Docroot:   $DOCROOT"
 echo "vHost-File:$VHOST"
-echo "==============================================="
+echo "================================================="
 
-# 1. User $WEB_USER anlegen
-echo "-> Erzeuge Systembenutzer und -gruppe..."
+
+# 1. Create user $WEB_USER
+echo "-> Create system user and group ..."
 if id "$WEB_USER" &>/dev/null; then
-    echo "ℹ️ User $WEB_USER existiert bereits. Überspringe Erstellung."
+    echo "(i) User $WEB_USER already exists. Skip creation."
 else
     adduser --system --group --disabled-login --shell /bin/false "$WEB_USER"
 fi
 
-echo "-> Füge www-data zur Gruppe $WEB_USER hinzu..."
+echo "-> Add www-data to the $WEB_USER group ..."
 usermod -aG "$WEB_USER" www-data
 
 
-# 2. Pool-Konfiguration erzeugen
+# 2. Create a pool configuration
 POOL_CONF="/etc/php/$PHP_REL/fpm/pool.d/$POOL_NAME.conf"
-echo "-> Erzeuge Pool-Konfiguration unter $POOL_CONF..."
+echo "-> Generate pool configuration under $POOL_CONF ..."
 
-# Prüfen, ob das Verzeichnis überhaupt existiert (falls PHP-Version nicht installiert ist)
+# Check whether the directory exists at all (if that version of PHP is not installed)
 if [ ! -d "/etc/php/$PHP_REL/fpm/pool.d" ]; then
-    echo "❌ Fehler: Verzeichnis /etc/php/$PHP_REL/fpm/pool.d existiert nicht!"
-    echo "Ist PHP $PHP_REL installiert?"
+    echo "(X) Error: The directory /etc/php/$PHP_REL/fpm/pool.d does not exist!"
+    echo "Is PHP $PHP_REL installed?"
     exit 1
 fi
 
@@ -84,61 +85,61 @@ pm.max_spare_servers = 3
 EOF
 
 
-# 3. Vhost-Konfiguration anpassen
+# 3. Customise the vhost configuration
 if [ ! -f "$VHOST" ]; then
-    echo "❌ Fehler: Die vHost-Datei $VHOST wurde nicht gefunden!"
+    echo "(X) Error: The vHost file $VHOST could not be found!"
     exit 1
 fi
 
-echo "-> Passe SetHandler in $VHOST an..."
-# Ersetzt die gesamte Zeile, die "SetHandler" enthält, sicher durch die neue Definition.
-# Wir nutzen '#' als Trenner im 'sed', da der Pfad Schrägstriche enthält.
+echo "-> Adjust SetHandler in $VHOST ..."
+# Safely replaces the entire line containing "SetHandler" with the new definition.
+# We use "#" as a separator in "sed" because the path contains slashes.
 sed -i "s#SetHandler .*#SetHandler \"proxy:unix:/run/php/php$PHP_REL-fpm-$POOL_NAME.sock|fcgi://localhost\"#g" "$VHOST"
 
 
-# 4. PHP-FPM neu starten und prüfen
-echo "-> Starte php$PHP_REL-fpm neu..."
+# 4. Restart PHP-FPM and check it
+echo "-> Restart php$PHP_REL-fpm ..."
 systemctl restart "php$PHP_REL-fpm"
 
 if [ $? -ne 0 ]; then
-    echo "❌ Fehler: php$PHP_REL-fpm konnte nicht neu gestartet werden!"
-    echo "=== Systemd Status ==="
+    echo "(X) Error: php$PHP_REL-fpm could not be restarted!"
+    echo "=== Systemd status ==="
     systemctl status "php$PHP_REL-fpm.service" --no-pager
     exit 1
 fi
 
-# Prüfen, ob der Socket erfolgreich erstellt wurde
+# Check whether the socket has been created successfully
 SOCKET_PATH="/run/php/php$PHP_REL-fpm-$POOL_NAME.sock"
 if [ -S "$SOCKET_PATH" ]; then
-    echo "✅ PHP-FPM-Socket erfolgreich erstellt:"
+    echo "(ok) PHP-FPM socket created successfully:"
     ls -la "$SOCKET_PATH"
 else
-    echo "❌ Fehler: Socket-Datei $SOCKET_PATH wurde nicht im Dateisystem gefunden!"
+    echo "(X) Error: The socket file $SOCKET_PATH could not be found on the file system!"
     exit 1
 fi
 
 
-# 5. Webverzeichnis-Permissions anpassen
+# 5. Adjust web directory permissions
 if [ ! -d "$DOCROOT" ]; then
-    echo "ℹ️ Verzeichnis $DOCROOT existiert nicht. Erstelle es..."
+    echo "-> The $DOCROOT directory does not exist. Creating it ..."
     mkdir -p "$DOCROOT"
 fi
 
-echo "-> Passe Dateiberechtigungen an..."
+echo "-> Adjust file permissions ..."
 chown -R "$WEB_USER:$WEB_USER" "$DOCROOT"
-# Ordner auf 750 (Besitzer darf alles, Apache/Gruppe darf lesen/betreten)
+# Set the folder permissions to 750 (owner has full access, Apache/group has read and access permissions)
 find "$DOCROOT" -type d -exec chmod 750 {} +
-# Dateien auf 640 (Besitzer darf schreiben, Apache/Gruppe darf lesen)
+# Set file permissions to 640 (owner has write access, Apache/group has read access)
 find "$DOCROOT" -type f -exec chmod 640 {} +
 
 
-# 6. Webserver neu starten
-echo "-> Starte Apache neu..."
+# 6. Restart the web server
+echo "-> Restart Apache ..."
 apache2ctl configtest
 if [ $? -ne 0 ]; then
-    echo "❌ Fehler: Apache-Konfiguration ist fehlerhaft! Apache-Neustart abgebrochen."
+    echo "(X) Error: The Apache configuration is incorrect! Apache restart aborted."
     exit 1
 fi
 
 apache2ctl restart
-echo "🎉 Fertig! Virtual Host und PHP-Pool wurden erfolgreich eingerichtet."
+echo "=> Done! The virtual host and PHP pool have been successfully set up."
