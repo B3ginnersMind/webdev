@@ -5,6 +5,7 @@ php_killswitch_config.ini
 switch_to_maintenance_config.ini
 website_manager_config.ini
 website_reporter_config.ini
+create_vhost.ini
 website_table.txt
 website_table_new.txt
 website_table_old.txt

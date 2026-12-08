@@ -15,6 +15,7 @@ _TOOL_LIST: list[ tuple[str, str] ] = [
     ('showdns', 'show_dns.py'),
     ('vhosts', 'show_vhosts.py'),
     ('vhosts', 'backup_vhost_confs.sh'),
+    ('vhosts', 'create_vhost.py'),
     ('vhosts', 'create_vhost_pool.sh'),
     ('websitemanager', 'website_manager.py'),
     ('websitemanager', 'load_site_from_ftp.py'),
@@ -27,6 +28,7 @@ _TOOL_LIST: list[ tuple[str, str] ] = [
 
 # List of of tuples of tool dirs and its module subdirectories:
 _MODULE_LIST: list[ tuple[str, str] ] = [
+    ('vhosts', 'vh'),
     ('websitemanager', 'wm'),
     ('websitereporter', 'wr'),
     ('mediawiki', 'mu'),
