@@ -1,4 +1,5 @@
 #!/usr/local/bin/bash
+# Note: This is the FreeBSD shebang! Change it for Linux!
 #----------------------------------------------------------------------------
 # - Pull current backup archives from a webserver and store them temporarily.
 # - Rename their weekday timestamps to the current date.
