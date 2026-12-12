@@ -66,10 +66,10 @@ def backup(params : Parameters, site : WebSiteData, dailydump : bool, altdir: st
     if dailydump:
         longtermZipArchive = get_longterm_archive(zipPath, site.siteName)
     # Will a backup be pushed to a remote location?
-    useRemoteLocation = 'none'
+    usedRemoteLocation = 'none'
     onlyRemote = 'false'  # keep only the remote backup?
     if remoteLocation != 'none' and pushToRemote == 'true':
-        useRemoteLocation = remoteLocation
+        usedRemoteLocation = remoteLocation
         onlyRemote = params.get('onlyremote')         
 
     u.print_line()
@@ -80,7 +80,7 @@ def backup(params : Parameters, site : WebSiteData, dailydump : bool, altdir: st
     print('Included database:    ', site.dbName)
     print('Backup directory:     ', backupDir)
     print('Gzip archive written: ', zipArchive)
-    print('Remote backup path:   ', useRemoteLocation)
+    print('Remote backup path:   ', usedRemoteLocation)
     print('Only remote backup:   ', onlyRemote)
     print('Longterm archive:     ', longtermZipArchive)
     
@@ -115,17 +115,16 @@ def backup(params : Parameters, site : WebSiteData, dailydump : bool, altdir: st
 
     logFile = params.get('logdir') + '/' + site.siteName + '.txt'
 
-    comment = ''   # query log comment
-    if params.get('querylogmsg') == 'false':
-        comment = 'automatic mode'
     # Never log daily bulk backups, log only for snapshots:
-    def appendLog(msg: str):
+    def appendLog(msg: str, comment: str=''):
+        if params.get('querylogmsg') == 'false':
+            comment = 'automatic mode'
         if not dailydump:
             u.append_logfile(logFile, msg, comment)
 
     appendLog(tag + ' saved: ')
     scp = params.get('scp')
-    if useRemoteLocation != 'none':
+    if usedRemoteLocation != 'none':
         print('Upload:               ', zipArchive)
         print('Upload started:       ', t.get_current_time())
         u.RUNNER.do(scp + ' -p ' + zipPath + ' ' + remoteLocation + '/' + zipArchive)
@@ -134,11 +133,11 @@ def backup(params : Parameters, site : WebSiteData, dailydump : bool, altdir: st
             print('Upload started:       ', t.get_current_time())
             u.RUNNER.do(scp + ' -p ' + longtermArchivePath + ' ' 
                         + remoteLocation + '/' + longtermZipArchive)
-        appendLog(tag + ' pushed: ')
+        appendLog(tag + ' pushed: ', 'to '+ remoteLocation)
         if onlyRemote == 'true':
            print('Remove local backup:  ', zipPath)
            u.RUNNER.do('rm ' + zipPath)
-           appendLog(tag + ' tidied: ')
+           appendLog(tag + ' tidied: ', 'local archive has been removed')
 
     timer.show_total_elapsed('Backup time elapsed')
     print('Finished:             ', t.get_current_time())
