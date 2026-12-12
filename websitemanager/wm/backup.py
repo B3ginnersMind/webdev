@@ -1,4 +1,4 @@
-import os, datetime, platform, tarfile
+import os, datetime, platform, tarfile, tempfile
 import wm.utils as u
 import wm.dbutils as db
 import wm.timeutils as t
@@ -88,7 +88,7 @@ def backup(params : Parameters, site : WebSiteData, dailydump : bool, altdir: st
     u.is_dir_or_abort(wwwDir)
 
     # ========== If there is a database, create SQL dump ===================
-    tempDir = dump_database(params, site, backupDir)
+    tempSqlDumpDir = dump_database(params, site, backupDir)
 
     # ========== Create tar.gz archive ===================
     # rename archive as longterm archive if applicable
@@ -102,8 +102,9 @@ def backup(params : Parameters, site : WebSiteData, dailydump : bool, altdir: st
     with tarfile.open(zipPath, "w:gz", compresslevel=5, dereference=True) as tar:
         tar.add(wwwDir, arcname="www")
         if site.dbName != 'none':
-            tar.add(tempDir, arcname="database")
-            u.delete_dir(tempDir)
+            tar.add(tempSqlDumpDir, arcname="database")
+        if os.path.isdir(tempSqlDumpDir):
+            u.delete_dir(tempSqlDumpDir)
     timer.show_elapsed('Tarfile time elapsed')
 
     if os.path.exists(zipPath):
@@ -152,9 +153,7 @@ def dump_database(params : Parameters, site : WebSiteData, backupDir : str) -> s
     if site.dbName != 'none':
         # ========== Create SQL dump ===================
         # Create a temporary folder in the backup directory
-        temp = 'temp932524687'
-        tempDir = backupDir + '/' + temp
-        u.make_empty_dir(tempDir)
+        tempDir = tempfile.mkdtemp(prefix="wm_backup_")
         # Used Linux shell commands. Full path due to cron usage.
         mySqldump = params.get('sqldump')
         mySqldumpOptions = params.get('sqldumpoptions')

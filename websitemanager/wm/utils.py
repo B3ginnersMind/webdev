@@ -57,7 +57,9 @@ def abort(*msg: str) -> NoReturn:
     sys.exit(1)
 
 def check_root_user():
-    if platform.system() != 'Windows' and os.getuid() != 0: # type: ignore
+    if platform.system() == 'Windows':
+        abort('Script is not compatible with Windows.')
+    if os.getuid() != 0:
         abort('Please run as root.')
 
 def query_continue():

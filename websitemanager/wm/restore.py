@@ -1,5 +1,5 @@
 
-import glob, os, shutil, tarfile, textwrap
+import glob, os, shutil, tarfile, tempfile, textwrap
 import wm.utils as u
 import wm.dbaccess as acc
 import wm.dbutils as db
@@ -98,10 +98,7 @@ def restore(params : Parameters, site : WebSiteData, timestamp: str, backupDir: 
         u.abort('Error abort due to missing archive file...')
 
     # Setup an empty temp directory
-    temp = 'temp932524687'
-    tempDir = backupDir + '/' + temp
-    u.make_empty_dir(tempDir)
-
+    tempDir = tempfile.mkdtemp(prefix="wm_restore_")
     # Extract the files in the archive into the $Temp directory
     with tarfile.open(archive, 'r:gz') as tar:
         tar.extractall(path=tempDir)
