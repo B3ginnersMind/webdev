@@ -1,4 +1,4 @@
-import os, datetime, platform, tarfile, tempfile
+import os, datetime, tarfile, tempfile
 import wm.utils as u
 import wm.dbutils as db
 import wm.timeutils as t
