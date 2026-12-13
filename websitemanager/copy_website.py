@@ -1,0 +1,422 @@
+#!/usr/bin/env python3
+"""
+-------------------------------------------------------------------------------
+Duplicate a website on the same server, e.g. refresh a dev or test site
+from the production site.
+
+Web files and database are copied from the source website to the target
+website. Both websites must be listed in the website table (website_table.txt).
+The general parameters are read from website_manager_config.ini.
+
+Each copy job is described by a section of the ini file copy_website.ini
+(located in the folder of this script). See demo_copy_website.ini.
+  source_siteName         siteName of the source website
+  target_siteName         siteName of the target website
+  preserved_target_files  files of the target website (relative to its
+                          document root) which are kept, e.g. config files
+  wp_cli_postprocess      WP-CLI commands executed in the target folder
+                          after copying, or "none"
+
+Workflow:
+  1. dump the source database and import it into the target database
+     (the target database is created if necessary and possible)
+  2. save the preserved target files
+  3. mirror the source folder to the target folder (rsync or Python)
+  4. restore the preserved target files
+  5. adjust owner and permissions of the target files
+  6. run the optional WP-CLI postprocessing commands
+
+Usage:
+  copy_website.py section_name                 (uses copy_website.ini)
+  copy_website.py section_name -c file.ini     (uses alternative ini file)
+-------------------------------------------------------------------------------
+"""
+import argparse
+import configparser
+import contextlib
+import filecmp
+import importlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import wm.utils as utils
+from wm.backup import dump_database
+from wm.config import Parameters
+from wm.dbutils import is_database_accessible
+from wm.restore import prepare_database, restore_database
+from wm.utils import abort, print_line, query_continue, rmtree_force
+from wm.websites import WebSiteData, WebSiteTable
+
+__version__ = "1.0.0"
+
+SCRIPT_FOLDER = Path(__file__).resolve().parent
+DEFAULT_INI_FILE = "copy_website.ini"
+PARAMS_FILE = "website_manager_config.ini"
+WEBSITES_FILE = "website_table.txt"
+NONE = "none"
+
+
+# -----------------------------------------------------------------------------
+# Directory mirroring
+# -----------------------------------------------------------------------------
+def mirror_directory(source: str | Path, destination: str | Path) -> None:
+    """
+    Mirror the directory tree source exactly at destination.
+    Files and folders in destination which are missing in source are deleted.
+    Uses rsync if available, otherwise a pure Python implementation.
+    """
+    src = Path(source)
+    dst = Path(destination)
+    if not src.is_dir():
+        abort("mirror_directory: source folder missing:", str(src))
+    dst.parent.mkdir(parents=True, exist_ok=True)
+
+    rsync = shutil.which("rsync")
+    if rsync:
+        print("Mirroring with rsync:", src, "->", dst)
+        # Trailing slashes: copy the content of src into dst
+        cmd = [rsync, "-a", "--delete", f"{src}/", f"{dst}/"]
+        result = subprocess.run(cmd)
+        if result.returncode != 0:
+            abort("rsync failed with exit code", str(result.returncode))
+    else:
+        print("rsync not available, mirroring with Python:", src, "->", dst)
+        _mirror_python(src, dst)
+
+
+def _remove_path(path: Path) -> None:
+    """Remove a file, symlink or directory tree."""
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        rmtree_force(path)
+    elif path.exists():
+        # special files like fifos or sockets
+        path.unlink()
+
+
+def _mirror_python(src: Path, dst: Path) -> None:
+    """
+    rsync-like mirroring (rsync -a --delete) with filecmp and shutil.
+    Files are compared by type, size and modification time first
+    (quick check), their content is only compared if these differ.
+    Symlinks are copied as symlinks. Special files are skipped.
+    """
+    if dst.is_symlink() or (dst.exists() and not dst.is_dir()):
+        _remove_path(dst)
+    dst.mkdir(parents=True, exist_ok=True)
+
+    src_names: set[str] = set()
+    with os.scandir(src) as it:
+        entries = list(it)
+    for entry in entries:
+        src_names.add(entry.name)
+        s = Path(entry.path)
+        d = dst / entry.name
+        if entry.is_symlink():
+            link_target = os.readlink(s)
+            if d.is_symlink() and os.readlink(d) == link_target:
+                continue
+            if d.exists() or d.is_symlink():
+                _remove_path(d)
+            os.symlink(link_target, d)
+        elif entry.is_dir(follow_symlinks=False):
+            _mirror_python(s, d)
+        elif entry.is_file(follow_symlinks=False):
+            if d.is_symlink() or (d.exists() and not d.is_file()):
+                _remove_path(d)
+            if d.exists() and filecmp.cmp(s, d, shallow=True):
+                continue
+            # unlink first: copying onto a read-only file would fail
+            d.unlink(missing_ok=True)
+            shutil.copy2(s, d)
+        else:
+            print("Skipping special file:", s)
+
+    # delete everything which is not present in source
+    for d in dst.iterdir():
+        if d.name not in src_names:
+            _remove_path(d)
+    shutil.copystat(src, dst)
+
+
+# -----------------------------------------------------------------------------
+# Helpers
+# -----------------------------------------------------------------------------
+def read_lines(section: configparser.SectionProxy, key: str) -> list[str]:
+    """Read a (multi-line) ini value as list of non-empty stripped lines."""
+    raw = section.get(key, fallback="")
+    return [line.strip() for line in raw.splitlines() if line.strip()]
+
+
+def query_yes_no(msg: str) -> bool:
+    answer = input(msg + " [y/N]: ").strip().lower()
+    return answer in ("y", "yes", "j", "ja")
+
+
+def get_site_or_abort(websites: WebSiteTable, site_name: str, websitesfile: Path) -> WebSiteData:
+    if not websites.hasSite(site_name):
+        abort(f'Website "{site_name}" not present in website table {websitesfile}')
+    return websites.getSite(site_name)
+
+
+def run_or_abort(cmd: list[str]) -> None:
+    print(" ".join(cmd))
+    result = subprocess.run(cmd)
+    if result.returncode != 0:
+        abort("Command failed:", " ".join(cmd))
+
+
+def is_relative_to(path: Path, base: Path) -> bool:
+    try:
+        path.resolve().relative_to(base.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+# -----------------------------------------------------------------------------
+# Main program
+# -----------------------------------------------------------------------------
+def main() -> None:
+    # ===== 1. Script options =================================================
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawTextHelpFormatter)
+    p.add_argument("section_name", nargs="?", type=str, default=None,
+                   help="section of the ini file which describes the copy job")
+    p.add_argument("-c", "--config", type=str, default=DEFAULT_INI_FILE,
+                   help=f"alternative ini file (default: {DEFAULT_INI_FILE})")
+    p.add_argument("-v", "--version", action="version",
+                   version=f"%(prog)s version {__version__}")
+    args = p.parse_args()
+
+    # Enables line editing and history for input(), where available.
+    with contextlib.suppress(ImportError):
+        importlib.import_module("readline")
+
+    # ===== 2. Read data =====================================================
+    os.chdir(SCRIPT_FOLDER)
+    paramsfile = SCRIPT_FOLDER / PARAMS_FILE
+    websitesfile = SCRIPT_FOLDER / WEBSITES_FILE
+    utils.is_file_or_abort(str(paramsfile))
+    utils.is_file_or_abort(str(websitesfile))
+
+    ini_file = Path(args.config)
+    if not ini_file.is_absolute():
+        ini_file = SCRIPT_FOLDER / ini_file
+    utils.is_file_or_abort(str(ini_file))
+
+    print_line()
+    params = Parameters(str(paramsfile))
+    websites = WebSiteTable(str(websitesfile))
+
+    # Interpolation disabled: WP-CLI commands may contain '%'
+    copy_config = configparser.ConfigParser(interpolation=None)
+    print("Reading:", ini_file)
+    copy_config.read(ini_file, encoding="utf-8")
+    if not args.section_name:
+        print("Available sections:", ", ".join(copy_config.sections()))
+        abort("Please enter a section name.")
+    if not copy_config.has_section(args.section_name):
+        print("Available sections:", ", ".join(copy_config.sections()))
+        abort(f'Section "{args.section_name}" missing in {ini_file}')
+    print("Section:", args.section_name)
+    section = copy_config[args.section_name]
+
+    # option names are case-insensitive in configparser
+    source_siteName: str = section.get("source_siteName", fallback="").strip()
+    target_sitename: str = section.get("target_sitename", fallback="").strip()
+    if not source_siteName or not target_sitename:
+        abort("source_siteName or target_sitename missing in section", args.section_name)
+    if source_siteName == target_sitename:
+        abort("Source and target website must be different.")
+
+    preserved_target_files: list[str] = read_lines(section, "preserved_target_files")
+    if preserved_target_files in ([], [NONE]):
+        preserved_target_files = []
+    wp_cli_postprocess: list[str] = read_lines(section, "wp_cli_postprocess")
+    if not wp_cli_postprocess:
+        wp_cli_postprocess = [NONE]
+    do_postprocess = wp_cli_postprocess[0] != NONE
+
+    wwwroot = Path(params.get("wwwroot"))
+    site_source: WebSiteData = get_site_or_abort(websites, source_siteName, websitesfile)
+    site_target: WebSiteData = get_site_or_abort(websites, target_sitename, websitesfile)
+
+    if site_target.wwwSubdir.strip("/ ") in ("", ".", NONE):
+        abort("Invalid wwwSubdir of target website:", site_target.wwwSubdir)
+    source_folder = wwwroot / site_source.wwwSubdir
+    target_folder = wwwroot / site_target.wwwSubdir
+    source_database = site_source.dbName
+    target_database = site_target.dbName
+    has_database = source_database != NONE
+
+    target_database_exists: bool = (
+        target_database != NONE
+        and is_database_accessible(params, site_target, show="silent"))
+
+    # ===== 3. Show data =====================================================
+    print_line()
+    info: list[tuple[str, object]] = [
+        ("webroot base folder", wwwroot),
+        ("source website", source_siteName),
+        ("source webSubdir", site_source.wwwSubdir),
+        ("source database", source_database),
+        ("source comment", site_source.comment),
+        ("target website", target_sitename),
+        ("target webSubdir", site_target.wwwSubdir),
+        ("target database", target_database),
+        ("target database exists", target_database_exists),
+        ("target owner", site_target.owner),
+        ("target comment", site_target.comment),
+        ("target preserved", preserved_target_files),
+        ("target postprocess", wp_cli_postprocess),
+    ]
+    width = max(len(label) for label, _ in info)
+    for label, value in info:
+        print(f"{label.ljust(width)} : {value}")
+    print_line()
+
+    # ===== 4. Checks ========================================================
+    if not source_folder.is_dir():
+        abort("Source folder missing:", str(source_folder))
+    if is_relative_to(target_folder, source_folder) or is_relative_to(source_folder, target_folder):
+        abort("Source and target folder must not be nested:",
+              str(source_folder), str(target_folder))
+    if has_database and not is_database_accessible(params, site_source):
+        abort("Source database", source_database, "does not exist or is not accessible.")
+    if has_database and target_database == NONE:
+        abort("Source website has a database, but target website has none.")
+    if not has_database and target_database != NONE:
+        abort("Target website has a database, but source website has none.")
+    if do_postprocess and shutil.which("wp") is None:
+        abort('WP-CLI command "wp" not available.')
+    for rel in preserved_target_files:
+        if Path(rel).is_absolute() or not is_relative_to(target_folder / rel, target_folder):
+            abort("Preserved file must be a relative path inside the target folder:", rel)
+
+    db_mustbe_created: bool = has_database and not target_database_exists
+    # Script can create a database only with root permissions
+    if params.get("runasroot") == "true":
+        utils.check_root_user()
+    else:
+        if site_target.owner != "default" or params.get("wwwusergroup") != NONE:
+            abort("Changing file owner only with root permissions.")
+        if db_mustbe_created:
+            abort("Script cannot create the target database. Create it first!")
+    if db_mustbe_created:
+        print(f"Target database {target_database} does not exist. "
+              "The script will try to create it.")
+
+    print_line()
+    print("WARNING: The web folder", target_folder, "will be overwritten!")
+    if target_database_exists:
+        print("WARNING: The database", target_database, "will be overwritten!")
+    print_line()
+
+    # A snapshot needs the target folder and, if any, the target database
+    if target_folder.is_dir() and (target_database == NONE or target_database_exists):
+        if query_yes_no(f"Create a snapshot of {target_sitename} with website_manager.py first?"):
+            cmd = [sys.executable, str(SCRIPT_FOLDER / "website_manager.py"),
+                   "--snapshot", target_sitename]
+            run_or_abort(cmd)
+    query_continue()
+
+    temp_dir = Path(tempfile.mkdtemp(prefix="copy_website_"))
+    success = False
+    try:
+        # ===== 5. Copy database =============================================
+        if has_database:
+            print_line()
+            print("Dumping source database", source_database, "...")
+            dump_dir = Path(dump_database(params, site_source))
+            sql_dir = temp_dir / "database"
+            shutil.move(str(dump_dir), str(sql_dir))
+            if db_mustbe_created:
+                prepare_database(params, site_target)
+            restore_database(params, site_target, str(sql_dir))
+        else:
+            print("No database to be copied.")
+
+        # ===== 6. Save preserved target files ===============================
+        print_line()
+        saved_dir = temp_dir / "preserved"
+        saved_files: list[str] = []
+        for rel in preserved_target_files:
+            target_path = target_folder / rel
+            if not target_path.exists():
+                print("Preserved file missing in target folder, ignored:", rel)
+                continue
+            if (source_folder / rel).exists():
+                print("Preserved file replaces source version:", rel)
+            else:
+                print("Preserved file missing in source folder, will be added:", rel)
+            backup_path = saved_dir / rel
+            backup_path.parent.mkdir(parents=True, exist_ok=True)
+            if target_path.is_dir() and not target_path.is_symlink():
+                shutil.copytree(target_path, backup_path, symlinks=True)
+            else:
+                shutil.copy2(target_path, backup_path, follow_symlinks=False)
+            saved_files.append(rel)
+
+        # ===== 7. Mirror source folder, restore preserved files =============
+        print_line()
+        mirror_directory(source_folder, target_folder)
+        for rel in saved_files:
+            backup_path = saved_dir / rel
+            target_path = target_folder / rel
+            if target_path.exists() or target_path.is_symlink():
+                _remove_path(target_path)
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            if backup_path.is_dir() and not backup_path.is_symlink():
+                shutil.copytree(backup_path, target_path, symlinks=True)
+            else:
+                shutil.copy2(backup_path, target_path, follow_symlinks=False)
+            print("Restored preserved file:", rel)
+
+        # ===== 8. Adjust permissions ========================================
+        print_line()
+        if site_target.owner == "default":
+            www_user = params.get("wwwusergroup")
+        elif ":" in site_target.owner:
+            www_user = site_target.owner
+        else:
+            www_user = site_target.owner + ":" + site_target.owner
+        if www_user != NONE:
+            run_or_abort(["chown", "-R", www_user, str(target_folder)])
+        if params.get("wwwbanothers") == "true":
+            run_or_abort(["chmod", "-R", "o-rwx", str(target_folder)])
+
+        # ===== 9. Optional WordPress postprocessing =========================
+        if do_postprocess:
+            print_line()
+            wp_cli_prefix = ""
+            if site_target.owner != "default":
+                wp_cli_prefix = "sudo -u " + site_target.owner.split(":")[0] + " "
+            for wp_command in wp_cli_postprocess:
+                command = wp_cli_prefix + wp_command
+                print_line("-")
+                print(command)
+                print_line("-")
+                # shell needed because the commands contain quoted arguments
+                result = subprocess.run(command, shell=True, cwd=target_folder)
+                if result.returncode != 0:
+                    abort("WP-CLI command failed:", command)
+        success = True
+    finally:
+        # ===== 10. Remove temp dir ==========================================
+        if success:
+            rmtree_force(temp_dir)
+        else:
+            print("Temporary folder kept for inspection:", temp_dir)
+
+    print_line()
+    print("...", source_siteName, "copied to", target_sitename, "complete.")
+
+
+if __name__ == "__main__":
+    main()
