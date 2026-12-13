@@ -150,7 +150,7 @@ def test_dbaccess(
     if site.dbUser == 'none':
         print(f"==> Website '{site.siteName}' without database. Nothing to test.")
         return
-    has_database_access(params, site, _opt)
+    analyse_database_access(params, site, _opt)
     test_or_adjust_cms_config(params, site, _opt)
 
 def adjust_dbaccess(
@@ -158,7 +158,7 @@ def adjust_dbaccess(
     site: WebSiteData
 ) -> None:
     _opt = Options(adjust=True)
-    result: DatabaseAccess = has_database_access(params, site, _opt)
+    result: DatabaseAccess = analyse_database_access(params, site, _opt)
     if result.dbAccessible:
         test_or_adjust_cms_config(params, site, _opt)
     else:
@@ -168,7 +168,7 @@ def adjust_dbaccess(
             u.query_continue()
             print(f"Changing password of database user '{site.dbUser}' to '{site.dbPassWord}' ...")
             db.change_dbuser_pw(params, site)
-            result: DatabaseAccess = has_database_access(params, site, _opt)
+            result: DatabaseAccess = analyse_database_access(params, site, _opt)
             if not result.dbAccessible:
                 print("==> Still not accessible! Check the database!")
                 _opt.adjust = False
@@ -311,7 +311,7 @@ def adjust_value(
         return (True, new_line)
     return (False, line)
 
-def has_database_access(
+def analyse_database_access(
         params: Parameters, 
         site: WebSiteData,   # data from the website table
         opt: Options
@@ -327,7 +327,7 @@ def has_database_access(
         print(f"==> User '{site.dbUser}' missing in MYSQL user table")
         return DatabaseAccess(userExists=False)
     # Check whether the database exists and whether dbUser has access to it.
-    if not db.database_exists(params, site, opt.dbverbose):
+    if not db.is_database_accessible(params, site, opt.dbverbose):
         print(f"==> Database '{site.dbName}' not accessible by user '{site.dbUser}'")
         return DatabaseAccess(userExists=True, dbAccessible=False)
     print(f"Database '{site.dbName}' accessible by user '{site.dbUser}'")

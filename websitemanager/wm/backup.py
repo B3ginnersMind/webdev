@@ -161,7 +161,7 @@ def dump_database(params : Parameters, site : WebSiteData, backupDir : str) -> s
         sqlFile = site.siteName  + '.sql'
         defaults_file, db_credential = db.get_db_defaults_file(params, site)
         sqlFilePath = tempDir + '/' + sqlFile
-        sqlDumpCommand = (mySqldump + db_credential + ' -h ' + site.host + ' '
+        sqlDumpCommand = (mySqldump + db_credential + ' '
                         + mySqldumpOptions + ' ' + site.dbName + ' > ' + sqlFilePath)
         # Note: On Linux start a new shell to be able to redirect as root user!
         # sh -c "command > file"

@@ -178,7 +178,7 @@ def restore_database(params : Parameters, site : WebSiteData, tempDir: str):
     # should database be restored?
     defaults_file, db_credential = db.get_db_defaults_file(params, site)
     print('Execute:')
-    restorecommand = (sql + db_credential + ' -h ' + site.host 
+    restorecommand = (sql + db_credential
                       + ' ' + site.dbName + ' < ' + dbFile)
     wrappedCmd = textwrap.fill(restorecommand, u.WRAP_LENGTH)
     u.print_line('-')

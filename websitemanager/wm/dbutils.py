@@ -1,29 +1,29 @@
 
-import os, random, string, stat, subprocess
+import os, subprocess, tempfile
 from wm.utils import abort, check_root_user, RUNNER
 from wm.websites import WebSiteData
 from wm.config import Parameters
 
 def get_db_defaults_file(params : Parameters, site : WebSiteData) -> tuple[str, str]:
     """
-    Create a temporary defaults file for mysql client with user and password.
+    Create a temporary defaults file for mysql client with user, password
+    and host.
     Returns the path to the defaults file and the database credential string
     to be used in mysql commands.
     """
-    snapshotdir = params.get('snapshotdir')
-    char_pool: str = string.ascii_letters + string.digits
-    defaults_file = "/."
-    for _ in range(15):
-        defaults_file += random.choice(char_pool)
-    defaults_file = snapshotdir + defaults_file
     lines: list[str] = []
     lines.append("[client]\n")
     lines.append("user=" + site.dbUser + "\n")
     lines.append("password='" + site.dbPassWord + "'\n")
-    with open(defaults_file, "w") as df:
+    # The host belongs to the connection data, so every mysql/mysqldump
+    # call using this file connects to the right server
+    if site.host != "none":
+        lines.append("host=" + site.host + "\n")
+
+    # mkstemp creates the file securely (mode 0600) with a unique name
+    fd, defaults_file = tempfile.mkstemp(prefix='.', dir=params.get('snapshotdir'))
+    with os.fdopen(fd, "w") as df:
         df.writelines(lines)
-    # Set file permission to read and write for user only
-    os.chmod(defaults_file, stat.S_IRUSR | stat.S_IWUSR)
     db_credential: str = " --defaults-file=" + defaults_file
     return defaults_file, db_credential
 
@@ -43,7 +43,7 @@ def get_mysql_open_string(params : Parameters):
             + ' -u' + params.get('sqlmainuser') + ' -s -N ')
 
 # Does the database exist and is accessible by the database user?
-def database_exists(params : Parameters, site : WebSiteData, show : str = 'verbose'):
+def is_database_accessible(params : Parameters, site : WebSiteData, show : str = 'verbose'):
     # Test the return code of the following command:
     # mysql --defaults-file=FILE --silent -e "quit" DATABASENAME
     defaults_file, db_cred  = get_db_defaults_file(params, site)
@@ -115,7 +115,7 @@ def change_dbuser_pw(params : Parameters, site : WebSiteData):
 
 # Create database if it does not yet exist. Abort if no success.
 def ensure_database_exists(params : Parameters, site : WebSiteData):
-    if database_exists(params, site) == True:
+    if is_database_accessible(params, site) == True:
         print('Database', site.dbName, 'already existing and accessible')
         return
 

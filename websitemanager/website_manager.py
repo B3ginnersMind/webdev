@@ -47,7 +47,7 @@ import wm.utils as u
 from wm.utils import Operation
 from wm.websites import WebSiteTable
 from wm.config import Parameters
-__version__ = "1.9.1"
+__version__ = "1.9.2"
 
 p = argparse.ArgumentParser(description=__doc__,
                # formatter used to preserve the raw doc format
