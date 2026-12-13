@@ -109,7 +109,7 @@ def restore(params : Parameters, site : WebSiteData, timestamp: str, backupDir: 
     u.is_dir_or_abort(tempWwwPath)
 
     # If database is not 'none', restore it
-    restore_database(params, site, tempDir)
+    restore_database(params, site, tempDir + '/database')
     
     # should all webfiles be restored?
     print('Webdir', wwwPath, 'has to be restored!')
@@ -151,31 +151,30 @@ def restore(params : Parameters, site : WebSiteData, timestamp: str, backupDir: 
     print('...', site.siteName, 'restore', timestamp, 'complete.')
 
 
-def restore_database(params : Parameters, site : WebSiteData, tempDir: str):
+def restore_database(params : Parameters, site : WebSiteData, sqlDumpDir: str):
     if site.dbName == 'none':
         print('.... no database to be restored.')
         return
     # Used SQL command.
     sql = params.get('sql')
     # Search DbFile, the SQL dump file within the extracted files.
-    tempDatabasePath = tempDir + '/database'
-    print('Database dump location: ', tempDatabasePath)
-    u.is_dir_or_abort(tempDatabasePath)
+    print('Database dump location: ', sqlDumpDir)
+    u.is_dir_or_abort(sqlDumpDir)
     workingDir = os.getcwd()
-    os.chdir(tempDatabasePath)
+    os.chdir(sqlDumpDir)
     # SQL file has to begin with siteName and end with ".sql".
     sqlfiles = glob.glob('*.sql')
     numSqls = len(sqlfiles)
     if numSqls != 1:
         u.abort('Error abort due to unexpected (numSqls != 1) number of SQL files...')
-    dbFile = tempDatabasePath + '/' + sqlfiles[0]
+    dbFile = sqlDumpDir + '/' + sqlfiles[0]
     print('Restoring database from:', dbFile)
     u.is_file_or_abort(dbFile)
     
     if params.get('runasroot') == 'true':
         db.ensure_database_exists(params, site)
 
-    # should database be restored?
+    # prepare database SQL import command
     defaults_file, db_credential = db.get_db_defaults_file(params, site)
     print('Execute:')
     restorecommand = (sql + db_credential

@@ -88,7 +88,7 @@ def backup(params : Parameters, site : WebSiteData, dailydump : bool, altdir: st
     u.is_dir_or_abort(wwwDir)
 
     # ========== If there is a database, create SQL dump ===================
-    tempSqlDumpDir = dump_database(params, site, backupDir)
+    tempSqlDumpDir = dump_database(params, site)
 
     # ========== Create tar.gz archive ===================
     # rename archive as longterm archive if applicable
@@ -144,34 +144,33 @@ def backup(params : Parameters, site : WebSiteData, dailydump : bool, altdir: st
     print('Finished:             ', t.get_current_time())
 
 
-def dump_database(params : Parameters, site : WebSiteData, backupDir : str) -> str:
+def dump_database(params : Parameters, site : WebSiteData) -> str:
     """
     Dump the database (if there is one) to a temp directory inside the backup directory.
     Returns the path to the temp directory with the SQL file or 'none'. 
     """
-    tempDir = 'none'
+    sqlDumpDir = 'none'
     if site.dbName != 'none':
         # ========== Create SQL dump ===================
         # Create a temporary folder in the backup directory
-        tempDir = tempfile.mkdtemp(prefix="wm_backup_")
+        sqlDumpDir = tempfile.mkdtemp(prefix="wm_backup_")
         # Used Linux shell commands. Full path due to cron usage.
         mySqldump = params.get('sqldump')
         mySqldumpOptions = params.get('sqldumpoptions')
         # A global transaction identifier (GTID) for the SQL dump is not necessary.
         sqlFile = site.siteName  + '.sql'
         defaults_file, db_credential = db.get_db_defaults_file(params, site)
-        sqlFilePath = tempDir + '/' + sqlFile
+        sqlFilePath = sqlDumpDir + '/' + sqlFile
         sqlDumpCommand = (mySqldump + db_credential + ' '
                         + mySqldumpOptions + ' ' + site.dbName + ' > ' + sqlFilePath)
-        # Note: On Linux start a new shell to be able to redirect as root user!
+        # Start a new shell to be able to redirect as root user!
         # sh -c "command > file"
-        if platform.system() != 'Windows':
-            sqlDumpCommand = ('sh -c "' + sqlDumpCommand + '"')
+        sqlDumpCommand = ('sh -c "' + sqlDumpCommand + '"')
         u.RUNNER.do(sqlDumpCommand)
         os.remove(defaults_file)
         if not os.path.exists(sqlFilePath):
             u.abort(sqlFilePath + ' does not exist')
-    return tempDir
+    return sqlDumpDir
 
 def get_longterm_archive(zipPath: str, siteName: str) -> str:
     """
