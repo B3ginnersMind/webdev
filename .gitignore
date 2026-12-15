@@ -13,6 +13,7 @@ show_ips_exampleDomains.txt
 show_dns_exampleDomains.txt
 archive_saver.conf
 instruction_copy_website.txt
+copy_website.ini
 *.log
 *.db
 report.txt

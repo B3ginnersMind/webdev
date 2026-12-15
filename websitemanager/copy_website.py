@@ -25,6 +25,7 @@ Workflow:
   4. restore the preserved target files
   5. adjust owner and permissions of the target files
   6. run the optional WP-CLI postprocessing commands
+  7. For Joomla, Mediawiki and Wordpress: check and adjust DB credentials
 
 Usage:
   copy_website.py section_name                 (uses copy_website.ini)
@@ -41,9 +42,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
+from typing import cast
 
 import wm.utils as utils
+import wm.dbaccess as dbaccess
 from wm.backup import dump_database
 from wm.config import Parameters
 from wm.dbutils import is_database_accessible
@@ -51,7 +55,7 @@ from wm.restore import prepare_database, restore_database
 from wm.utils import abort, print_line, query_continue, rmtree_force
 from wm.websites import WebSiteData, WebSiteTable
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 SCRIPT_FOLDER = Path(__file__).resolve().parent
 DEFAULT_INI_FILE = "copy_website.ini"
@@ -157,9 +161,15 @@ def query_yes_no(msg: str) -> bool:
     answer = input(msg + " [y/N]: ").strip().lower()
     return answer in ("y", "yes", "j", "ja")
 
+def query_yes_no_quit(msg: str) -> bool:
+    answer = input(msg + " [(y)es/(n)o/(q)uit]: ").strip().lower()
+    if answer in ("q", "quit"):
+        quit()
+    return answer in ("y", "yes", "j", "ja")
 
 def get_site_or_abort(websites: WebSiteTable, site_name: str, websitesfile: Path) -> WebSiteData:
     if not websites.hasSite(site_name):
+        websites.show()
         abort(f'Website "{site_name}" not present in website table {websitesfile}')
     return websites.getSite(site_name)
 
@@ -278,7 +288,13 @@ def main() -> None:
     ]
     width = max(len(label) for label, _ in info)
     for label, value in info:
-        print(f"{label.ljust(width)} : {value}")
+        if isinstance(value, list) and value:
+            # First entry next to the label, further entries aligned below it
+            print(f"{label.ljust(width)} : {value[0]}")
+            for item in cast(list[object], value)[1:]:
+                print(f"{' '.ljust(width)} : {item}")
+        else:
+            print(f"{label.ljust(width)} : {value}")
     print_line()
 
     # ===== 4. Checks ========================================================
@@ -316,15 +332,16 @@ def main() -> None:
     print("WARNING: The web folder", target_folder, "will be overwritten!")
     if target_database_exists:
         print("WARNING: The database", target_database, "will be overwritten!")
-    print_line()
 
     # A snapshot needs the target folder and, if any, the target database
     if target_folder.is_dir() and (target_database == NONE or target_database_exists):
-        if query_yes_no(f"Create a snapshot of {target_sitename} with website_manager.py first?"):
+        if query_yes_no_quit(f"Create a snapshot of {target_sitename} with website_manager.py first?"):
             cmd = [sys.executable, str(SCRIPT_FOLDER / "website_manager.py"),
                    "--snapshot", target_sitename]
             run_or_abort(cmd)
-    query_continue()
+    else:
+        print("Continue with processing?")
+        query_continue()
 
     temp_dir = Path(tempfile.mkdtemp(prefix="copy_website_"))
     success = False
@@ -343,7 +360,8 @@ def main() -> None:
             print("No database to be copied.")
 
         # ===== 6. Save preserved target files ===============================
-        print_line()
+        if preserved_target_files:
+            print_line()
         saved_dir = temp_dir / "preserved"
         saved_files: list[str] = []
         for rel in preserved_target_files:
@@ -400,15 +418,20 @@ def main() -> None:
             for wp_command in wp_cli_postprocess:
                 command = wp_cli_prefix + wp_command
                 print_line("-")
-                print(command)
+                print(textwrap.fill(command, utils.WRAP_LENGTH))
                 print_line("-")
                 # shell needed because the commands contain quoted arguments
                 result = subprocess.run(command, shell=True, cwd=target_folder)
                 if result.returncode != 0:
                     abort("WP-CLI command failed:", command)
         success = True
+
+        # ===== 10. Check and adjust DB credentials of CMS ===================
+        opt = dbaccess.Options(adjust=True)
+        dbaccess.test_or_adjust_cms_config(params, site_target, opt)
+
     finally:
-        # ===== 10. Remove temp dir ==========================================
+        # ===== 11. Remove temp dir ==========================================
         if success:
             rmtree_force(temp_dir)
         else:
