@@ -4,7 +4,7 @@
 
 `mediawiki_update.py` is an automated tool for updating a live MediaWiki installation to a new version. It handles the entire update workflow including downloading the new release, managing extensions and skins, and executing the database migration scripts.
 
-- **Version 1.10:** MediaWiki releases with minor=0  may be installed.
+- **Version 1.1:** MediaWiki releases with minor=0  may be installed.
 - **Version 2.0:** 
   - Refactored mediawiki_update.py to utilize global update_data for configuration management.
   - Added Composer command support for dependency management during updates.
@@ -13,6 +13,9 @@
   - If checkComposerLockUpToDate.php fails, "composer update --no-dev" is called. See also https://phabricator.wikimedia.org/T445593
   - The working directory for the webfiles setup is now a temporary folder such as /tmp/mw_update_xxxxxx. The base folder for the archive downloads will still persist.
 
+- **Version 2.1.0:** 
+  - Skin Citizen is no longer taken from its `main` branch, which may require a newer MediaWiki (e.g. `main` requires 1.47, crashing on 1.46.5). Instead, the newest Citizen release whose `skin.json` (`requires.MediaWiki`) is compatible with the new MediaWiki release is downloaded. Drafts and pre-releases are skipped; if no compatible release exists, the skin is skipped with a warning.
+ 
 ## Purpose
 
 This script streamlines the MediaWiki upgrade process by

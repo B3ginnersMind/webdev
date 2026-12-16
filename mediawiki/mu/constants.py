@@ -3,8 +3,10 @@
 MEDIAWIKI_RELEASE_BASE_URL = "https://releases.wikimedia.org/mediawiki/"
 # URL of MediaWiki extensions distribution
 URL_EXTENSIONS = "https://extdist.wmflabs.org/dist/extensions/"
-# latest Citizen skin
-URL_CITIZEN_SKIN = "https://github.com/StarCitizenTools/mediawiki-skins-Citizen/archive/main.zip"
+# Citizen skin: the newest release compatible with the new Mediawiki is chosen
+URL_CITIZEN_RELEASES = "https://api.github.com/repos/StarCitizenTools/mediawiki-skins-Citizen/releases?per_page=50"
+URL_CITIZEN_SKIN_JSON = "https://raw.githubusercontent.com/StarCitizenTools/mediawiki-skins-Citizen/{ref}/skin.json"
+URL_CITIZEN_TAG_ARCHIVE = "https://github.com/StarCitizenTools/mediawiki-skins-Citizen/archive/refs/tags/{tag}.zip"
 ARCHIVE_CITIZEN_SKIN = "Citizen.zip"
 CITIZEN_NAME = "Citizen"
 # Logging line constants
