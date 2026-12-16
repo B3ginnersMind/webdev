@@ -2,6 +2,7 @@
 import configparser, grp, logging, os, platform, pwd
 import shutil, tempfile, zipfile
 import mu.constants as const
+from mu.errors import error_exit  # re-exported: callers use utils.error_exit
 from mu.globals import update_data
 from mu.dataclasses import Release
 from subprocess import run
@@ -12,13 +13,6 @@ def query_continue():
     ch = input('Enter q to abort or other key to continue: ')
     if ch == 'q':
         quit()
-
-def error_exit(reason: str, error_code: str=""):
-    logging.error(reason)
-    if error_code:
-        logging.error(error_code)
-    logging.error("Exiting...")
-    quit()
 
 def chown_chmod_of_dir_tree(folder: Path) -> None:
     """

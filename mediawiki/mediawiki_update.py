@@ -5,7 +5,7 @@ Input data is taken from a section of an INI config file.
 The default INI file is 'mediawiki_update.ini'.
 See the template file 'mediawiki_update.txt'. 
 """
-__version__ = "2.1.0"
+__version__ = "2.1.1"
 import argparse, logging, os, platform
 from pathlib import Path
 import mu.utils as utils

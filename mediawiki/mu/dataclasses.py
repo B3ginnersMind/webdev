@@ -1,7 +1,7 @@
 import logging, os
 from pathlib import Path
 from dataclasses import dataclass, field
-import mu.utils as utils
+from mu.errors import error_exit
 _UNSET_PATH = Path("/unset/path/to/nowhere")
 
 # Decorator for dataclass with ordering
@@ -15,7 +15,7 @@ class Release:
       if isinstance(lead, str):
          parts = lead.split(".")
          if len(parts) < 2 or len(parts) > 3:
-            utils.error_exit(f"Invalid release: {lead}")
+            error_exit(f"Invalid release: {lead}")
          self.main = int(parts[0])
          self.major = int(parts[1])
          self.minor = int(parts[2])
@@ -67,11 +67,11 @@ class UpdateData:
       # Operator == works always, since Release(0.0.0) is not a valid release, 
       # and Release(0.0.0) is the default value of release_new.
       if self.mw_basefolder_new == _UNSET_PATH or self.release_new == _UNSET_RELEASE:
-         utils.error_exit("mw_basefolder_new and release_new must be set")
+         error_exit("mw_basefolder_new and release_new must be set")
       rel_folder = self.mw_basefolder_new / \
                    f"{self.release_new.main}.{self.release_new.major}"
       if rel_folder.is_file():
-         utils.error_exit(f"Release basefolder is a file: {rel_folder}")
+         error_exit(f"Release basefolder is a file: {rel_folder}")
       if not rel_folder.is_dir():
          os.makedirs(rel_folder)
       return rel_folder
@@ -92,17 +92,17 @@ class UpdateData:
    
    def test_input(self):
       if not self.mw_folder_live.is_dir():
-         utils.error_exit(f"Live Mediawiki folder does not exist: {self.mw_folder_live}")
+         error_exit(f"Live Mediawiki folder does not exist: {self.mw_folder_live}")
       if (self.release_new.main == 0 
             or self.release_new.major == 0
          ):
-         utils.error_exit(f"Invalid required release: {self.release_new}")
+         error_exit(f"Invalid required release: {self.release_new}")
 
    def test_before_update(self):
       self.test_input()
       if (self.release_live.main == 0 
          or self.release_live.major == 0
          ):
-         utils.error_exit(f"Invalid live release: {self.release_live}")
+         error_exit(f"Invalid live release: {self.release_live}")
       if self.release_new <= self.release_live:
-         utils.error_exit(f"Required release not newer than live release: {self.release_new} <= {self.release_live}")
+         error_exit(f"Required release not newer than live release: {self.release_new} <= {self.release_live}")
