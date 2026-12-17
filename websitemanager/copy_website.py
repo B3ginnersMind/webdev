@@ -19,7 +19,7 @@ Each copy job is described by a section of the ini file copy_website.ini
 
 Workflow:
   1. dump the source database and import it into the target database
-     (the target database is created if necessary and possible)
+     (the target database must exist and be accessible)
   2. save the preserved target files
   3. mirror the source folder to the target folder (rsync or Python)
   4. restore the preserved target files
@@ -51,11 +51,11 @@ import wm.dbaccess as dbaccess
 from wm.backup import dump_database
 from wm.config import Parameters
 from wm.dbutils import is_database_accessible
-from wm.restore import prepare_database, restore_database
+from wm.restore import restore_database
 from wm.utils import abort, print_line, query_continue, rmtree_force
 from wm.websites import WebSiteData, WebSiteTable
 
-__version__ = "1.1.0"
+__version__ = "2.0.0"
 
 SCRIPT_FOLDER = Path(__file__).resolve().parent
 DEFAULT_INI_FILE = "copy_website.ini"
@@ -189,6 +189,28 @@ def is_relative_to(path: Path, base: Path) -> bool:
         return False
 
 
+def get_files_to_be_checked(
+    wwwroot: str | Path,
+    site_source: WebSiteData,
+    site_target: WebSiteData,
+    preserved_target_files: list[str],
+) -> list[str]:
+    """
+    Return the files (.htaccess and known CMS configs) that exist in the
+    source website and are either missing in the target website or not
+    listed in preserved_target_files.
+    """
+    source_folder = Path(wwwroot) / site_source.wwwSubdir
+    target_folder = Path(wwwroot) / site_target.wwwSubdir
+    files_to_be_checked: list[str] = []
+    for file in [".htaccess", *dbaccess.get_known_configs()]:
+        if not (source_folder / file).is_file():
+            continue
+        if not (target_folder / file).is_file() or file not in preserved_target_files:
+            files_to_be_checked.append(file)
+    return files_to_be_checked
+
+
 # -----------------------------------------------------------------------------
 # Main program
 # -----------------------------------------------------------------------------
@@ -222,6 +244,8 @@ def main() -> None:
 
     print_line()
     params = Parameters(str(paramsfile))
+    if params.get("runasroot") == "true":
+        utils.check_root_user()
     websites = WebSiteTable(str(websitesfile))
 
     # Interpolation disabled: WP-CLI commands may contain '%'
@@ -263,7 +287,7 @@ def main() -> None:
     target_folder = wwwroot / site_target.wwwSubdir
     source_database = site_source.dbName
     target_database = site_target.dbName
-    has_database = source_database != NONE
+    source_has_database = source_database != NONE
 
     target_database_exists: bool = (
         target_database != NONE
@@ -303,35 +327,27 @@ def main() -> None:
     if is_relative_to(target_folder, source_folder) or is_relative_to(source_folder, target_folder):
         abort("Source and target folder must not be nested:",
               str(source_folder), str(target_folder))
-    if has_database and not is_database_accessible(params, site_source):
+    if not dbaccess.is_sitedata_copy_compatible(site_source, site_target):
+        abort("Incompatibe website entries.")
+    if source_has_database and not is_database_accessible(params, site_source):
         abort("Source database", source_database, "does not exist or is not accessible.")
-    if has_database and target_database == NONE:
-        abort("Source website has a database, but target website has none.")
-    if not has_database and target_database != NONE:
-        abort("Target website has a database, but source website has none.")
     if do_postprocess and shutil.which("wp") is None:
         abort('WP-CLI command "wp" not available.')
     for rel in preserved_target_files:
         if Path(rel).is_absolute() or not is_relative_to(target_folder / rel, target_folder):
             abort("Preserved file must be a relative path inside the target folder:", rel)
-
-    db_mustbe_created: bool = has_database and not target_database_exists
-    # Script can create a database only with root permissions
-    if params.get("runasroot") == "true":
-        utils.check_root_user()
-    else:
+    if source_has_database and not target_database_exists:
+        abort(f"Target database {target_database} does not exist. Create it first!")
+    if params.get("runasroot") != "true":
         if site_target.owner != "default" or params.get("wwwusergroup") != NONE:
             abort("Changing file owner only with root permissions.")
-        if db_mustbe_created:
-            abort("Script cannot create the target database. Create it first!")
-    if db_mustbe_created:
-        print(f"Target database {target_database} does not exist. "
-              "The script will try to create it.")
 
     print_line()
     print("WARNING: The web folder", target_folder, "will be overwritten!")
     if target_database_exists:
         print("WARNING: The database", target_database, "will be overwritten!")
+    files_to_be_checked =  get_files_to_be_checked(wwwroot, site_source, site_target,
+                                                   preserved_target_files)
 
     # A snapshot needs the target folder and, if any, the target database
     if target_folder.is_dir() and (target_database == NONE or target_database_exists):
@@ -347,14 +363,12 @@ def main() -> None:
     success = False
     try:
         # ===== 5. Copy database =============================================
-        if has_database:
+        if source_has_database:
             print_line()
             print("Dumping source database", source_database, "...")
             dump_dir = Path(dump_database(params, site_source))
             sql_dir = temp_dir / "database"
             shutil.move(str(dump_dir), str(sql_dir))
-            if db_mustbe_created:
-                prepare_database(params, site_target)
             restore_database(params, site_target, str(sql_dir))
         else:
             print("No database to be copied.")
@@ -438,6 +452,11 @@ def main() -> None:
             print("Temporary folder kept for inspection:", temp_dir)
 
     print_line()
+    if files_to_be_checked:
+        print("Warning! These files may still cause the website to malfunction:")
+        for file in files_to_be_checked:
+            print(f"-> {file}")
+        print("Look there for URLs or file paths and edit them if necessary.")
     print("...", source_siteName, "copied to", target_sitename, "complete.")
 
 

@@ -106,31 +106,43 @@ CMS_DICT : dict[str, Union[Joomla, Wordpress, Mediawiki]] =  {
     "wordpress": WORDPRESS,
     "mediawiki": MEDIAWIKI
     }
+NONE = "none"
+
+def get_known_configs() -> list[str]:
+    """
+    Return the config file names of all supported CMS types.
+    """
+    return [cms_attribs.config for cms_attribs in CMS_DICT.values()]
+
+def detect_cms_from_comment(site: WebSiteData) -> str:
+    """
+    Look for a known CMS name in the comment column of the website table.
+    The known CMS names are stored in CMS_LIST.
+    """
+    siteComment = site.comment.lower()
+    found = [cms for cms in CMS_LIST if cms in siteComment]
+    if len(found) == 0:
+        print("No known CMS found in website table comment.")
+        return NONE
+    elif len(found) > 1:
+        print("Multiple CMS found in website table comment.")
+        return NONE
+    elif found[0] == 'static':
+        print("No CMS in website table comment due to 'static'.")
+        return NONE
+    return found[0]
 
 def get_config_cms(
     params: Parameters, 
-    site: WebSiteData, opt: Options,
+    site: WebSiteData
 ) -> tuple[bool, str, str]:
     """
     Detect CMS type and get the corresponding config file path.
     """
-    if opt.verbose > 1:
-        site.show("Treated Website")
-    elif opt.verbose == 1:
-        print(f"Treating website '{site.siteName}' ...")
-    siteComment = site.comment.lower()
-    # Look for a known CMS name in the comment column of the website table.
-    # The known CMS names are stored in CMS_LIST. If the CMS is not mentioned
-    # in the comment or the CMS is not configured in CMS_LIST and CMS_DICT,
-    # the configuration file will not be found.
-    found = [cms for cms in CMS_LIST if cms in siteComment]
-    if len(found) == 0:
-        return (False, "no config due to unknown_cms", "none")
-    elif len(found) > 1:
-        return (False, "==> no config due to multiple_cms", "none")
-    elif found[0] == 'static':
-        return (False, "no config due to static_website", "none")
-    cms_name = found[0]
+    cms_name = detect_cms_from_comment(site)
+    if cms_name == NONE:
+        return (False, "No known CMS config detected", NONE)
+
     cms_attribs = CMS_DICT[cms_name]
     # cms_attribs.show("CMS data for " + cms_name)
     wwwRoot = params.get('wwwroot')
@@ -141,6 +153,32 @@ def get_config_cms(
         return (False, "no config due to missing_file", cms_name)
     print(f"Website '{site.siteName}' config file: {config_path}")
     return (True, config_path, cms_name)
+
+def is_sitedata_copy_compatible(src: WebSiteData, dest: WebSiteData) -> bool:
+    """
+    Check whether the website table entries of source and destination
+    allow copying the source website to the destination website.
+    """
+    local_or_none = ["localhost", NONE]
+    incompatible = (
+        src.siteName == dest.siteName
+        or src.wwwSubdir == dest.wwwSubdir
+        or (src.dbName == NONE and dest.dbName != NONE)
+        or (src.dbName != NONE and dest.dbName == NONE)
+        or (src.dbName != NONE and dest.dbName != NONE
+            and src.dbName == dest.dbName)
+        or (src.host == "localhost" and dest.host != "localhost")
+        or (src.host == NONE and dest.host != NONE)
+        or (src.host not in local_or_none and dest.host in local_or_none)
+        or detect_cms_from_comment(src) != detect_cms_from_comment(dest)
+    )
+    if incompatible:
+        print("The website table data on these entries is incompatible:")
+        src.show()
+        dest.show()
+        print("Edit website table first!")
+        return False
+    return True
 
 def test_dbaccess(
     params: Parameters,
@@ -197,7 +235,11 @@ def test_or_adjust_cms_config(
     """
     print_line()
     print("Running test_or_adjust_cms_config ...")
-    found, config_path, cms_name = get_config_cms(params, site, opt)
+    if opt.verbose > 1:
+        site.show("Treated Website")
+    elif opt.verbose == 1:
+        print(f"Treating website '{site.siteName}' ...")
+    found, config_path, cms_name = get_config_cms(params, site)
     # If the CMS config file is not found or if the CMS is unknown, nothing to adjust.
     if not found:
         print(config_path)
