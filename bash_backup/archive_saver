@@ -23,6 +23,8 @@
 # Script developed for FreeBSD 14
 # Note that FreeBSD 14 moved /usr/home to /home as it is in Linux
 # Created by Manfred Feodor Koerkel, 2024, July 17
+# Slight improvements, 2026, Nov 8
+# Introduced configurable port for sftp to the storage device, 2026, Dec 19
 #----------------------------------------------------------------------------
 version="1.2.0"
 doit="true"     # production
