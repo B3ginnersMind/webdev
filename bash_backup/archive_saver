@@ -24,7 +24,7 @@
 # Note that FreeBSD 14 moved /usr/home to /home as it is in Linux
 # Created by Manfred Feodor Koerkel, 2024, July 17
 #----------------------------------------------------------------------------
-version="1.1.0"
+version="1.2.0"
 doit="true"     # production
 #doit="false"   # debugging
 
@@ -110,7 +110,7 @@ timeAfterDownload=$(date)
 fileMask=".*tar.gz"       # regular expression to obtain all archives
 echo "------------------------------------------------------------------"
 echo "Get list of backups from ${userAtStorage} in ${storageDir}:"
-write_file_listing "sftp" ${userAtStorage} ${storageDir} ${fileMask} ${tmpFileListing}
+write_file_listing "${sftpToStorage}" ${userAtStorage} ${storageDir} ${fileMask} ${tmpFileListing}
 
 # The file names are in the 5th column. Sort the file names in 
 # descending order so that the oldest backups are at the bottom.
@@ -163,10 +163,10 @@ echo "------------------------------------------------------------------"
 cat ${tmpSftpCommands}
 echo "------------------------------------------------------------------"
 echo "Start the upload:"
-if ${doit}; then sftp -b ${tmpSftpCommands} ${userAtStorage}; fi
+if ${doit}; then ${sftpToStorage} -b ${tmpSftpCommands} ${userAtStorage}; fi
 
 # Get an updated filelist from external storage device.
-write_file_listing "sftp" ${userAtStorage} ${storageDir} ${fileMask} ${tmpFileListing}
+write_file_listing "${sftpToStorage}" ${userAtStorage} ${storageDir} ${fileMask} ${tmpFileListing}
 listing="${backupListDir}${pullBackupList}"
 echo "$(date):" > "${listing}"
 echo "daily backups on ${userAtStorage} at ${storageDir}" >> "${listing}"
