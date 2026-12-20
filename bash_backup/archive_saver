@@ -25,8 +25,10 @@
 # Created by Manfred Feodor Koerkel, 2024, July 17
 # Slight improvements, 2026, Nov 8
 # Introduced configurable port for sftp to the storage device, 2026, Dec 19
+# Check sftp exit codes, abort before touching the storage device on errors,
+# exit with status 1 on any failure, 2026, Dec 20
 #----------------------------------------------------------------------------
-version="1.2.0"
+version="1.3.0"
 doit="true"     # production
 #doit="false"   # debugging
 
@@ -50,6 +52,26 @@ month=$(date +"%b")              # current month , e.g. "Nov"
 day=$(date +"%d")                # current day, e.g. "07"
 currentDate=$(date +"%Y-%m-%d")  # current YYYY-mm-dd, e.g. "2026-11-07"
 timeStart=$(date)                # current time, e.g. "Sat Nov 7 16:44:03 CET 2026"
+tmpSftpCommands=""               # sftp batch file for the upload, created later
+exitStatus=0                     # set to 1 if a non-fatal error occurred
+
+# Remove all temporary data, also when the script is aborted.
+# "trap cleanup EXIT" registers function cleanup as exit handler for the script.
+function cleanup {
+    cd /
+    rm -f "${tmpSftpCommands}" "${tmpFileListing}"
+    rm -rf "${tmpDownloadDir}"
+}
+trap cleanup EXIT
+
+# Report a fatal error and abort. The EXIT trap removes the temporary data.
+# $1: error message
+function die {
+    echo "ERROR: $1" >&2
+    echo "archive_saver aborted: $(date)" >&2
+    echo "=================================================================="
+    exit 1
+}
 
 echo "=================================================================="
 # Create a listing of files in a folder of a reote host:
@@ -58,6 +80,7 @@ echo "=================================================================="
 # $3: remote directory where the files to be listed are
 # $4: applied filtering file mask 
 # $5: file with resulting list of files
+# Returns the exit status of sftp (0 on success).
 function write_file_listing {
     # Create a temporary file to save the sftp commands
     # An ls command is applied to reveive a list of files.
@@ -68,21 +91,26 @@ function write_file_listing {
     # Create a temporary file to save the sftp listing output
     local tmpSftpOutput=$(mktemp)
     # Run sftp and execute all the commands from the temporary file
-    eval "$1 -b ${tmpSftpCommands} $2" > ${tmpSftpOutput}
+    # In batch mode (-b) sftp aborts at the first failing command
+    # (e.g. a non-existing directory) and returns a non-zero exit status.
+    local sftpStatus=0
+    eval "$1 -b ${tmpSftpCommands} $2" > ${tmpSftpOutput} || sftpStatus=$?
     # Edit the sftp listing output to get a list of files with columns 5-9.
     # Day of month needs a leading 0 for values from 1-9.
     # This is achieved using the format %02d.
     eval grep "$4" ${tmpSftpOutput} | awk '{printf"%7s %s %02d %s %s\n",$5,$6,$7,$8,$9}' > $5
     # remove the temporary files
     rm ${tmpSftpCommands} ${tmpSftpOutput}
+    return ${sftpStatus}
 }
 
 echo "This is archive_saver ${version}"
 echo "Get list of backups from ${userAtWebsrv} in ${websrvDir}"
 echo "Look for backups which match ${fileMask}"
-write_file_listing "${sftpFromWebsrv}" ${userAtWebsrv} ${websrvDir} ${fileMask} ${tmpFileListing}
+write_file_listing "${sftpFromWebsrv}" ${userAtWebsrv} ${websrvDir} ${fileMask} ${tmpFileListing} \
+    || die "cannot list ${websrvDir} on ${userAtWebsrv}"
 
-cd ${tmpDownloadDir}
+cd ${tmpDownloadDir} || die "cannot change to ${tmpDownloadDir}"
 siteList=()         # define indexed array, aka vector
 uploadList=()
 echo "Download and rename these backups if they are from ${month} ${day}:"
@@ -96,10 +124,18 @@ while read line; do
     if [[ ${line} =~ ${regex} ]] ; then
         siteName=$(echo "${filename}" | sed "s/.${weekday}.tar.gz//")
         echo "download: ${siteName}"
-        siteList+=(${siteName})
         if ${doit}; then
-            eval ${sftpFromWebsrv} ${userAtWebsrv}:${websrvDir}${filename} ${filename}
+            # Skip this archive if the download failed, but continue with
+            # the others. stdin is closed so sftp cannot consume the listing.
+            if ! eval ${sftpFromWebsrv} ${userAtWebsrv}:${websrvDir}${filename} ${filename} < /dev/null \
+                || [[ ! -s ${filename} ]]; then
+                echo "ERROR: download of ${filename} failed, skipped" >&2
+                rm -f ${filename}
+                exitStatus=1
+                continue
+            fi
         fi
+        siteList+=(${siteName})
         newFilename=$(echo "${filename}" | sed "s/${weekday}/${currentDate}/")
         uploadList+=(${newFilename})
         echo "Rename from ${filename} to ${newFilename}"
@@ -112,7 +148,12 @@ timeAfterDownload=$(date)
 fileMask=".*tar.gz"       # regular expression to obtain all archives
 echo "------------------------------------------------------------------"
 echo "Get list of backups from ${userAtStorage} in ${storageDir}:"
-write_file_listing "${sftpToStorage}" ${userAtStorage} ${storageDir} ${fileMask} ${tmpFileListing}
+# Abort here: with an empty listing no old archives would be removed and
+# an empty listing would be uploaded to the web server.
+# Carry our (rc(write_file_listing) == 0) or (rc(die) == 0).
+# This means 'die' will be executed only if 'rc(write_file_listing) != 0'
+write_file_listing "${sftpToStorage}" ${userAtStorage} ${storageDir} ${fileMask} ${tmpFileListing} \
+    || die "cannot list ${storageDir} on ${userAtStorage} (wrong port or path?)"
 
 # The file names are in the 5th column. Sort the file names in 
 # descending order so that the oldest backups are at the bottom.
@@ -165,10 +206,14 @@ echo "------------------------------------------------------------------"
 cat ${tmpSftpCommands}
 echo "------------------------------------------------------------------"
 echo "Start the upload:"
-if ${doit}; then ${sftpToStorage} -b ${tmpSftpCommands} ${userAtStorage}; fi
+if ${doit}; then
+    ${sftpToStorage} -b ${tmpSftpCommands} ${userAtStorage} \
+        || die "upload to ${userAtStorage}:${storageDir} failed"
+fi
 
 # Get an updated filelist from external storage device.
-write_file_listing "${sftpToStorage}" ${userAtStorage} ${storageDir} ${fileMask} ${tmpFileListing}
+write_file_listing "${sftpToStorage}" ${userAtStorage} ${storageDir} ${fileMask} ${tmpFileListing} \
+    || die "cannot list ${storageDir} on ${userAtStorage} after the upload"
 listing="${backupListDir}${pullBackupList}"
 echo "$(date):" > "${listing}"
 echo "daily backups on ${userAtStorage} at ${storageDir}" >> "${listing}"
@@ -178,15 +223,19 @@ cat ${tmpFileListing} >> ${listing}
 # Upload this listing to web server.
 listingTargetLocation="${userAtWebsrv}:${websrvListingDir}${pullBackupList}"
 echo "Upload ${pullBackupList} to ${listingTargetLocation}"
-if ${doit}; then eval "${scpWebsrv} ${listing} ${listingTargetLocation}"; fi
+if ${doit}; then
+    if ! eval "${scpWebsrv} ${listing} ${listingTargetLocation}"; then
+        echo "ERROR: upload of ${pullBackupList} failed" >&2
+        exitStatus=1
+    fi
+fi
 
+# The temporary data is removed by the EXIT trap (function cleanup).
 echo "Clear temporary caching directory and files"
-cd /
-rm "${tmpSftpCommands}"
-rm "${tmpFileListing}"
-rm -rf "${tmpDownloadDir}"
 echo "------------------------------------------------------------------"
 echo "Start operation:    ${timeStart}"
 echo "Download finished:  ${timeAfterDownload}"
 echo "Upload finished:    $(date)"
+if ((exitStatus != 0)); then echo "Finished with errors, see ERROR lines above"; fi
 echo "=================================================================="
+exit ${exitStatus}
