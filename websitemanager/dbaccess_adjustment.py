@@ -25,7 +25,7 @@ import wm.dbaccess as acc
 from wm.dbaccess import Options
 from wm.websites import WebSiteTable, WebSiteData
 from wm.config import Parameters
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 def process_dbaccess(params: Parameters, site: WebSiteData, options: Options) -> None:
     if options.adjust:
