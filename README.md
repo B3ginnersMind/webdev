@@ -1,4 +1,4 @@
-# Webdev Package Release 2.1.0
+# Webdev Package Release 2.2.0
 
 ## Installation
 
@@ -33,7 +33,9 @@ This script requires the Python "requests" package to perform the download.
 - If you allow tidying up, the download archive will be removed and its
   content will be moved to folder ./latest_webdev.
 
-## website_manager.py in folder websitemanager
+## Folder websitemanager:
+
+### website_manager.py
 
 - Manage backup and recovery of websites which use a database
   such as Wordpress, Joomla, Mediawiki, Drupal etc.
@@ -70,13 +72,13 @@ nightly cronjobs.
 
 For the release history see "history.md".
 
-## Further tools
+### copy_website.py
 
 ### dbaccess_adjustment.py
 
 Read, compare and, optionally, adjust database credentials of CMS websites.
 
-- Version 1.1.0
+- Version
 - Test whether database credentials in the website table are valid.
 - Optionally, change database passwords if the DB user exists.
 - Compare website table database credentials with the CMS config data.
@@ -112,7 +114,11 @@ docroots. See demo_switch_to_maintenance.ini.
 
 The folder to be treated can be chosen interactively.
 
-### test_cert_renewal.sh in folder certs
+## Other folders
+
+### Folder bash_backup: archive_saver.sh
+
+### Folder certs: test_cert_renewal.sh
 
 Test the renewal of a certificate for a vhost using Certbot.
 Streamlines bugfixing. Designed for Ubuntu file paths.
@@ -122,7 +128,7 @@ Streamlines bugfixing. Designed for Ubuntu file paths.
 - Check the configuration syntax and load the configuration into Apache2.
 - Run a Certbot dry run to simulate the certificate renewal.
 
-### parse_certificates.py in folder certs
+### Folder certs: parse_certificates.py
 
 Display the Letsencrypt certificates in a clear format so that those that need to be renewed soon are at the top.
 
@@ -131,13 +137,31 @@ Display the Letsencrypt certificates in a clear format so that those that need t
 - Sort the lines such that the oldest certificates are on top.
 - Print this result to stdout.
 
-### folder vhosts
+### Folder mediawiki: mediawiki_update.py 
+
+Skript which updates a Mediawiki installation:
+It updates the web files and also calls the database update script. The data
+is read from an INI file. If no path to this config file is entered, the file
+'mediawiki_update.ini' in the folder containing 'mediawiki_update.py' is 
+assumed as the default. See also 'mediawiki_update.txt' for a description of
+the INI file. 'mediawiki_update.py' requires a section name for the INI file.
+Only the data within this section is read.
+
+Examples for possible arguments:
+
+    -v                          : get version
+    --help                      : get help
+    -h                           : get help
+    mysite                      : read section 'mysite' from default INI file
+    mysite -c /path/to/conf.ini : read from INI file /path/to/conf.ini instead
+
+### Folder vhosts
 
 - *show_vhosts.py:* Utility for an Ubuntu server with Apache2 that prints out the running virtual hosts and the PHP FPM versions used. The output is truncated and formatted for clarity.
 - *backup_vhost_confs.sh:* Backup all files in /etc/apache2/sites-available
 - *create_vhost_pool.sh:* Create a PHP-FPM pool for an Apache vhost.
 
-### show_dns.py in folder showdns
+### Folder showdns: show_dns.py
 
 - Requires at least dnspython 2.x.
 - Queries DNS records of a list of domains.
@@ -156,27 +180,7 @@ Possible commands resulting in file show_dns_exampleDomains.txt:
     show_dns.py exampleDomains.txt
     show_dns.py exampleDomains.txt -k exampleHosts.txt -ns 8.8.8.8
 
-### mediawiki_update.py in folder mediawiki
-
-Skript which updates a Mediawiki installation:
-It updates the web files and also calls the database update script. The data
-is read from an INI file. If no path to this config file is entered, the file
-'mediawiki_update.ini' in the folder containing 'mediawiki_update.py' is 
-assumed as the default. See also 'mediawiki_update.txt' for a description of
-the INI file. 'mediawiki_update.py' requires a section name for the INI file.
-Only the data within this section is read.
-
-Examples for possible arguments:
-
-    -v                          : get version
-    --help                      : get help
-    -h                           : get help
-    mysite                      : read section 'mysite' from default INI file
-    mysite -c /path/to/conf.ini : read from INI file /path/to/conf.ini instead
-
-## Folder websitereporter
-
-### website_reporter.py
+### Folder websitereporter: website_reporter.py
 
 Generate reports on the virtual hosts installed in the web root directories.
 The document roots are taken from the Apache vhost config files on default.
@@ -189,7 +193,7 @@ used. See "demo_website_reporter_config.ini" for the default settings.
 
 Call option -h to see the different options of the tool.
 
-### update_wordfence_db.py
+### Folder websitereporter: update_wordfence_db.py
 
 Helper script for website_reporter.py. It updates the Wordfence vulnerability
 database in JSON format and converts it into a memory-optimized SQLite database.
