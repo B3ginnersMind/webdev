@@ -4,7 +4,7 @@
 Manage backup and recovery of websites which use a database.
 Each website backup is stored in a zipped archive.
 Both the SQL dump and all the web files are saved.
-Tested with MySQL 8 and MariaDB 15.
+Tested with MySQL 8, MariaDB 10.11 LTS and MariaDB 11.8 LTS.
 
 The following features are supported:
 - saveall: bulk backup of the sites in the website table

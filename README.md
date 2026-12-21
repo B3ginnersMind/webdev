@@ -33,171 +33,255 @@ This script requires the Python "requests" package to perform the download.
 - If you allow tidying up, the download archive will be removed and its
   content will be moved to folder ./latest_webdev.
 
-## Folder websitemanager:
+## Folder websitemanager
 
-### website_manager.py
+The tools in this folder share the modules in the subfolder *wm* and,
+except for *php_killswitch.py* and *switch_to_maintenance.py*, the two
+configuration files of website_manager.py:
 
-- Manage backup and recovery of websites which use a database
-  such as Wordpress, Joomla, Mediawiki, Drupal etc.
-- Add a missing database and a missing database user to install 
-  a new content management system.
-- Show help with option -h and version with -v.
-- Website backups are saved in zipped archives.
-- Bulk backup and single snapshots are supported.
-- Both automatic and interactive modes are supported.
-- Two configuration files must be present in the same directory
-  as website_manager.py:
-  + *website_manager_config.ini* with the script settings.
-  + *website_table.txt* with the data of the managed websites.
-- Copy and rename *demo_website_manager_config.ini* and 
-  *demo_website_table.txt* to create your own configuration.
-  These demo files contain further documentation.
-- Website manager has been successfully applied with 
-  MySQL 8 and MariaDB 15.
+- *website_manager_config.ini* with the general settings
+  (see *demo_website_manager_config.ini*),
+- *website_table.txt* with the data of the managed websites
+  (see *demo_website_table.txt*).
 
-The following features are supported:
+Copy and rename the demo files to create your own configuration.
+The demo files contain further documentation.
+All tools show their help with option -h and their version with -v.
 
-- saveall: bulk backup of the sites in the website table
-- snapshot: save only one website
+### website_manager.py (version 1.9.5)
+
+Backup and recovery of websites with or without a database, e.g.
+WordPress, Joomla, MediaWiki, Drupal or static sites.
+
+- Web files and database dump are saved together in a tar.gz archive.
+- Bulk backups and single snapshots are supported.
+- Both automatic (cron) and interactive modes are supported.
+- Backups may additionally be pushed to a remote location via scp or
+  to a mounted storage device. Optionally, only the remote copy is kept.
+- A missing database and a missing database user can be created to
+  install a new content management system.
+- After restoring a Joomla, MediaWiki or WordPress site, the database
+  credentials in its CMS config file are adjusted to the values in the
+  website table. Thus backups with outdated credentials work right away.
+- Actions on single websites are logged per website, optionally with a
+  comment.
+- The configuration and the website table can be displayed with -d.
+- Tested with MySQL 8, MariaDB 10.11 LTS and MariaDB 11.8 LTS.
+
+Supported operations:
+
+- saveall: bulk backup of all sites in the website table
+- snapshot: save one website
 - replace: recover one website from a backup archive
 - replace after snapshot: take a snapshot first, then recover
 - prepare database: only prepare the database for a website
-  (This is only possible for localhost and with sudo rights.)
+  (only possible for localhost and with sudo rights)
 
 Snapshots are time stamped. Bulk backups are kept daily for a week,
 weekly for a month, and monthly for a year. They are labeled with
-wd#, w# and m# where # is an integer, wd denotes weekday, w denotes
-week and m denotes month. Bulk backups are intended to be run as 
-nightly cronjobs.
+wd#, w# and m#, where # is an integer, wd denotes weekday, w denotes
+week and m denotes month. Bulk backups are intended to be run as
+nightly cron jobs.
 
-For the release history see "history.md".
+For the release history see *website_manager_history.md*.
 
-### copy_website.py
+### copy_website.py (version 2.1.0)
 
-### dbaccess_adjustment.py
+Duplicate a website on the same server, e.g. to refresh a dev or test
+site from the production site.
 
-Read, compare and, optionally, adjust database credentials of CMS websites.
+- Source and target website must be listed in the website table.
+- Each copy job is a section of *copy_website.ini*
+  (see *demo_copy_website.ini*); another ini file may be given with -c.
+- The source database is dumped and imported into the existing target
+  database.
+- The web files are mirrored with rsync (or in Python if rsync is missing).
+- Selected target files, e.g. config files, are preserved.
+- Owner and permissions of the target files are adjusted.
+- For Joomla, MediaWiki and WordPress the database credentials in the
+  CMS config file are checked and adjusted.
+- Optional WP-CLI commands (e.g. wp search-replace) are run on the
+  target, but only if it really uses the target database.
 
-- Version
-- Test whether database credentials in the website table are valid.
-- Optionally, change database passwords if the DB user exists.
-- Compare website table database credentials with the CMS config data.
-- Report differences.
-- Optionally, adjust database credentials in the CMS config files to
-  the corresponding values in the website table.
-- This is supported for Joomla, Mediawiki and WordPress.
+Usage: `copy_website.py section_name [-c file.ini]`
 
-### load_site_from_ftp.py
+### dbaccess_adjustment.py (version 1.2.0)
 
-- Overwrite a website with the content of a remote backup archive.
-- A local configuration file of the site may be saved and restored again.
-- The timestamp tag of the archive has to contain yyyy-mm-dd.
-- This little helper utility is intended to refresh a local dev installation.
+Read, compare and, optionally, adjust the database credentials of CMS
+websites. All websites of the website table or only one given site name
+are treated.
 
-### php_killswitch.py
+- Test whether the database credentials in the website table are valid.
+- Compare them with the credentials in the CMS config file and report
+  differences.
+- With option -c/--change:
+  + change the password of an existing database user to the value in
+    the website table,
+  + adjust database name, user, password and host in the CMS config
+    file to the values in the website table.
+- Supported for Joomla, MediaWiki and WordPress. The CMS is taken from
+  the comment column of the website table or, if it is missing there,
+  detected from the config file in the web folder.
 
-This script can be used to redirect all PHP-powered websites to a static 
-maintenance page. This may be advisable in the event of a critical security
-vulnerability in PHP for which a patch is pending.
+### load_site_from_ftp.py (version 1.1.0)
 
-- All Apache vhost conf files are backed up.
-- It checks all vhosts to see if they use PHP.
-- If so, their document root will be switched to a folder containing static HTML.
-- The Apache web server is then restarted.
-- The websites can then be recreated by restoring their vhost confs from backup. 
+Overwrite a local website with a backup archive from a remote server.
+This little helper is intended to refresh a local dev installation.
 
-### switch_to_maintenance.py
+- The archive is downloaded via SFTP into the local snapshot folder and
+  restored with website_manager.py.
+- A local configuration file of the site may be preserved (--configSaved).
+- An older archive may be selected with --timestamp (containing yyyy-mm-dd).
+- Requires the Python module paramiko (Ubuntu package python3-paramiko).
 
-Switch between the original website and a maintenance page by renaming
-its document folders. The script reads the configuration from the file switch_to_maintenance.ini. The ini file has to contain a list of website
-docroots. See demo_switch_to_maintenance.ini.
+### php_killswitch.py (version 1.0.1)
 
-The folder to be treated can be chosen interactively.
+Redirect all PHP-powered websites to a static maintenance page. This may
+be advisable in the event of a critical security vulnerability in PHP
+for which a patch is pending. Requires root privileges.
+Configuration: *php_killswitch_config.ini*
+(see *demo_php_killswitch_config.ini*).
+
+- -m/--maintenance:
+  + All Apache vhost conf files are backed up to a timestamped folder.
+  + All vhosts are checked whether they use PHP.
+  + If so, their document root is switched to a folder with static HTML.
+  + The Apache web server is then restarted.
+- -r/--recover: the vhost confs are restored from the backup folder.
+
+### switch_to_maintenance.py (version 1.0.0)
+
+Switch a single website between its original content and a maintenance
+page by renaming its document root folders
+(docroot <-> docroot_original / docroot_maintenance).
+
+- The docroots are listed in *switch_to_maintenance_config.ini*
+  (see *demo_switch_to_maintenance_config.ini*).
+- The website is chosen interactively; each run flips its current state.
+- Option -s shows the state of all docroots.
+- The URL stays online, so certbot can still renew the certificate.
+  A CMS that is no longer maintained is protected from attacks.
+- The subfolder *utils* contains a template index.html and .htaccess
+  for the maintenance page.
 
 ## Other folders
 
-### Folder bash_backup: archive_saver.sh
+### Folder bash_backup: archive_saver.sh (version 1.3.0)
+
+Bash script that runs on a separate backup server (developed for
+FreeBSD 14, also usable on Linux after adjusting the shebang).
+
+- Pull the current daily backup archives from the web server via SFTP.
+- Rename their weekday timestamps to the current date.
+- Upload them to an external storage device (SFTP port configurable).
+- Keep the number of archives per website below a threshold by deleting
+  the oldest ones on the storage device.
+- Create a listing of all backup archives on the web server.
+- Abort before touching the storage device on errors and exit with
+  status 1 on any failure.
+- Configuration: *archive_saver.conf* (see *demo_archive_saver.conf*)
+  or a conf file given as argument.
+- *run_archive_saver.sh* is a wrapper for cron usage.
+
+SSH login with keys must be set up for the web server and the storage
+device. See also *bash_backup/README.md*.
 
 ### Folder certs: test_cert_renewal.sh
 
 Test the renewal of a certificate for a vhost using Certbot.
-Streamlines bugfixing. Designed for Ubuntu file paths.
+Streamlines bug fixing. Designed for Ubuntu file paths.
 
-- Create a backup of the Apache2 configuration for a virtual host.
-- Allows Editing the virtual host configuration (bug fixing step).
+- Create a backup of the Apache2 configuration of a virtual host.
+- Allow editing the virtual host configuration (bug fixing step).
 - Check the configuration syntax and load the configuration into Apache2.
 - Run a Certbot dry run to simulate the certificate renewal.
 
 ### Folder certs: parse_certificates.py
 
-Display the Letsencrypt certificates in a clear format so that those that need to be renewed soon are at the top.
+Display the Let's Encrypt certificates in a clear format so that those
+that need to be renewed soon are at the top.
 
-- Read file "certificates.txt" containing output of "certbot certificates".
-- Shorten the content such that for each certificate only one line remains.
+- Read file *certificates.txt* containing the output of
+  "certbot certificates".
+- Shorten the content to one line per certificate.
 - Sort the lines such that the oldest certificates are on top.
-- Print this result to stdout.
+- Print the result to stdout.
 
-### Folder mediawiki: mediawiki_update.py 
+### Folder mediawiki: mediawiki_update.py (version 2.1.1)
 
-Skript which updates a Mediawiki installation:
-It updates the web files and also calls the database update script. The data
-is read from an INI file. If no path to this config file is entered, the file
-'mediawiki_update.ini' in the folder containing 'mediawiki_update.py' is 
-assumed as the default. See also 'mediawiki_update.txt' for a description of
-the INI file. 'mediawiki_update.py' requires a section name for the INI file.
-Only the data within this section is read.
+Update a live MediaWiki installation to a new release, including the
+database update script.
 
-Examples for possible arguments:
+- Download and extract the new MediaWiki release in a temporary folder.
+- Detect the versions of the live and the new installation.
+- Fetch missing extensions and skins; skin Citizen is updated to the
+  newest release compatible with the new MediaWiki.
+- Preserve the configuration and data of the live site and set proper
+  file permissions.
+- Check the vendor packages and call composer if necessary.
+- Move the new folder to the live website only after its final setup,
+  then run the database update script.
 
-    -v                          : get version
-    --help                      : get help
-    -h                           : get help
-    mysite                      : read section 'mysite' from default INI file
-    mysite -c /path/to/conf.ini : read from INI file /path/to/conf.ini instead
+The settings are read from a section of an INI file. Without option -c,
+*mediawiki_update.ini* in the script folder is used. See
+*mediawiki_update.txt* and *mediawiki/README.md* for details.
+
+    mediawiki_update.py mysite                      : read section 'mysite' from default INI file
+    mediawiki_update.py mysite -c /path/to/conf.ini : read from INI file /path/to/conf.ini instead
+
+### Folder mediawiki: get_mediawiki.sh
+
+Download and unpack a MediaWiki release into a folder, e.g.
+`get_mediawiki.sh 43 5 /var/www/mediawiki` for version 1.43.5.
 
 ### Folder vhosts
 
-- *show_vhosts.py:* Utility for an Ubuntu server with Apache2 that prints out the running virtual hosts and the PHP FPM versions used. The output is truncated and formatted for clarity.
-- *backup_vhost_confs.sh:* Backup all files in /etc/apache2/sites-available
-- *create_vhost_pool.sh:* Create a PHP-FPM pool for an Apache vhost.
+- *create_vhost.py (version 1.0.0):* Create a new Apache2 vhost with a
+  Let's Encrypt certificate and, optionally, a dedicated PHP-FPM pool.
+  It checks DNS, HTTP, the HTTPS redirect and PHP step by step and never
+  overwrites existing files. Settings are read from *create_vhost.ini*
+  (see *demo_create_vhost.ini*).
+- *show_vhosts.py (version 1.03):* Print the running virtual hosts of an
+  Ubuntu server with Apache2 and the PHP-FPM versions used, truncated
+  and formatted for clarity.
+- *backup_vhost_confs.sh:* Back up all files in
+  /etc/apache2/sites-available to a timestamped tar archive.
+- *create_vhost_pool.sh:* Create a PHP-FPM pool with its own user for
+  an Apache vhost.
 
-### Folder showdns: show_dns.py
+### Folder showdns: show_dns.py (version 1.02)
 
-- Requires at least dnspython 2.x.
-- Queries DNS records of a list of domains.
-- Writes the results to text files.
-- Show help with option -h and version with -v.
-- exampleDomains.txt is a demo domain file.
-- exampleHosts.txt is a demo file with knows hosts.
+Query the DNS records of a list of domains and write the results to
+text files.
 
-Possible commands resulting in file show_ips_exampleDomains.txt:
+- Requires dnspython 2.x or later.
+- *exampleDomains.txt* is a demo domain file.
+- *exampleHosts.txt* is a demo file with known hosts.
+- Option -ip: Only query IP from A record
+- Option -ns 8.8.8.8: optional IP4 address of alternative DNS server
+- Option -k otherKnownHosts.txt: optional alternative known hosts file
 
-    show_dns.py exampleDomains.txt -ip
-    show_dns.py exampleDomains.txt -k exampleHosts.txt -ns 8.8.8.8  -ip
+### Folder websitereporter: website_reporter.py (version 1.7.8)
 
-Possible commands resulting in file show_dns_exampleDomains.txt:
+Generate reports on the virtual hosts installed in the web root
+directories. By default the document roots are taken from the Apache
+vhost config files.
 
-    show_dns.py exampleDomains.txt
-    show_dns.py exampleDomains.txt -k exampleHosts.txt -ns 8.8.8.8
+- Without arguments, only the detected vhost types are listed.
+- Detectable types are Joomla, MediaWiki, WordPress, Drupal and static sites.
+- Options -j, -m, -w and -d check the sites of the corresponding CMS,
+  -u outputs the CMS user lists.
+- --check_files reports program source files in upload folders,
+  --accept_files accepts them.
+- A single document root may be given as argument.
+- Settings are read from *website_reporter_config.ini* in the script
+  folder; without it the defaults are used
+  (see *demo_website_reporter_config.ini*).
 
-### Folder websitereporter: website_reporter.py
+### Folder websitereporter: update_wordfence_db.py (version 1.1.2)
 
-Generate reports on the virtual hosts installed in the web root directories.
-The document roots are taken from the Apache vhost config files on default.
-Without any arguments, the script will only list all detected vhost types.
-Detectable vhost types are Joomla, MediaWiki, WordPress, Drupal and static sites.
-
-Setting are read from file "website_reporter_config.ini" which has to be in the 
-same directory as this script. If this file is missing, the default settings are
-used. See "demo_website_reporter_config.ini" for the default settings.
-
-Call option -h to see the different options of the tool.
-
-### Folder websitereporter: update_wordfence_db.py
-
-Helper script for website_reporter.py. It updates the Wordfence vulnerability
-database in JSON format and converts it into a memory-optimized SQLite database.
-This database is used from website_reporter.py to test whether CVEs are present
-in installed wordpress cores, plugins and themes. Input data is also read from
-the website_reporter_config.ini file.
-
+Helper script for website_reporter.py. It downloads the Wordfence
+vulnerability database in JSON format and converts it into a
+memory-optimized SQLite database. website_reporter.py uses it to check
+installed WordPress cores, plugins and themes for known CVEs. Settings
+are also read from *website_reporter_config.ini*.

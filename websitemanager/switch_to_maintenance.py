@@ -2,8 +2,8 @@
 """
 -------------------------------------------------------------------------------
 Switch between the original website and a maintenance page by renaming folders.
-The script reads the configuration from the file switch_to_maintenance.ini.
-It contains a list of website docroots. See demo_switch_to_maintenance.ini.
+The script reads the configuration from the file switch_to_maintenance_config.ini.
+It contains a list of website docroots. See demo_switch_to_maintenance_config.ini.
 The folder to be treated can be chosen interactively.
 
 Docroot folders with suffixes "_maintenance" or "_original" are used for backup.
