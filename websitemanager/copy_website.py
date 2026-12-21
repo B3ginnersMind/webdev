@@ -24,8 +24,10 @@ Workflow:
   3. mirror the source folder to the target folder (rsync or Python)
   4. restore the preserved target files
   5. adjust owner and permissions of the target files
-  6. run the optional WP-CLI postprocessing commands
-  7. For Joomla, Mediawiki and Wordpress: check and adjust DB credentials
+  6. For Joomla, Mediawiki and Wordpress: check and adjust DB credentials
+     (CMS from the comment column or, if missing there, from the config file)
+  7. run the optional WP-CLI postprocessing commands, but only if
+     "wp config get DB_NAME" in the target folder returns the target database
 
 Usage:
   copy_website.py section_name                 (uses copy_website.ini)
@@ -55,7 +57,7 @@ from wm.restore import restore_database
 from wm.utils import abort, print_line, query_continue, rmtree_force
 from wm.websites import WebSiteData, WebSiteTable
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 SCRIPT_FOLDER = Path(__file__).resolve().parent
 DEFAULT_INI_FILE = "copy_website.ini"
@@ -211,6 +213,71 @@ def get_files_to_be_checked(
     return files_to_be_checked
 
 
+def check_cms_consistency(
+    source_folder: Path,
+    site_source: WebSiteData,
+    site_target: WebSiteData,
+) -> None:
+    """
+    Abort if a CMS named in the comment column of source or target website
+    contradicts the CMS config file found in the source folder.
+    The target folder becomes a mirror of the source folder, so the config
+    files of the source folder are relevant for both websites.
+    """
+    file_cms = dbaccess.detect_cms_from_files(source_folder)
+    if len(file_cms) > 1:
+        abort("Multiple CMS config files in source folder:", ", ".join(file_cms))
+    for site in (site_source, site_target):
+        comment_cms = dbaccess.detect_cms_from_comment(site, quiet=True)
+        if comment_cms != NONE and file_cms and comment_cms != file_cms[0]:
+            abort(f"Website '{site.siteName}': comment names CMS '{comment_cms}',",
+                  f"but the source folder contains the config of '{file_cms[0]}'.",
+                  "Edit website table first!")
+    if file_cms:
+        print(f"CMS of source folder: {file_cms[0]}",
+              f"(config file {dbaccess.CMS_DICT[file_cms[0]].config})")
+
+
+def wp_cli_base(site_target: WebSiteData) -> list[str]:
+    """
+    Return the command prefix for WP-CLI calls in the target folder:
+    "sudo -u owner wp" for websites with an own owner, otherwise "wp"
+    ("wp --allow-root" when running as root, WP-CLI refuses root otherwise).
+    """
+    if site_target.owner != "default":
+        return ["sudo", "-u", site_target.owner.split(":")[0], "wp"]
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        return ["wp", "--allow-root"]
+    return ["wp"]
+
+
+def is_wp_config_on_target_db(site_target: WebSiteData, target_folder: Path) -> bool:
+    """
+    Safety check before WP-CLI postprocessing: the wp-config.php of the target
+    folder must exist and "wp config get DB_NAME" must return exactly the
+    target database of the website table. Otherwise WP-CLI could modify
+    another database, e.g. the database of the source website.
+    """
+    config_file = target_folder / dbaccess.WORDPRESS.config
+    if not config_file.is_file():
+        # WP-CLI would also search the parent folder for wp-config.php
+        print("==> wp-config.php missing in target folder:", config_file)
+        return False
+    cmd = [*wp_cli_base(site_target), "config", "get", "DB_NAME"]
+    print(" ".join(cmd))
+    result = subprocess.run(cmd, cwd=target_folder, capture_output=True, text=True)
+    if result.returncode != 0:
+        print("==> WP-CLI could not read DB_NAME:", result.stderr.strip())
+        return False
+    wp_db_name = result.stdout.strip()
+    if wp_db_name != site_target.dbName:
+        print(f"==> wp-config.php uses database '{wp_db_name}',",
+              f"website table expects '{site_target.dbName}'.")
+        return False
+    print(f"wp-config.php uses target database '{wp_db_name}'.")
+    return True
+
+
 # -----------------------------------------------------------------------------
 # Main program
 # -----------------------------------------------------------------------------
@@ -329,6 +396,7 @@ def main() -> None:
               str(source_folder), str(target_folder))
     if not dbaccess.is_sitedata_copy_compatible(site_source, site_target):
         abort("Incompatibe website entries.")
+    check_cms_consistency(source_folder, site_source, site_target)
     if source_has_database and not is_database_accessible(params, site_source):
         abort("Source database", source_database, "does not exist or is not accessible.")
     if do_postprocess and shutil.which("wp") is None:
@@ -361,6 +429,7 @@ def main() -> None:
 
     temp_dir = Path(tempfile.mkdtemp(prefix="copy_website_"))
     success = False
+    postprocess_skipped = False
     try:
         # ===== 5. Copy database =============================================
         if source_has_database:
@@ -423,9 +492,20 @@ def main() -> None:
         if params.get("wwwbanothers") == "true":
             run_or_abort(["chmod", "-R", "o-rwx", str(target_folder)])
 
-        # ===== 9. Optional WordPress postprocessing =========================
+        # ===== 9. Check and adjust DB credentials of CMS ===================
+        opt = dbaccess.Options(adjust=True)
+        config_ok = dbaccess.test_or_adjust_cms_config(params, site_target, opt)
+        if source_has_database and not config_ok:
+            print("==> WARNING: DB credentials of the CMS config file could not be",
+                  "verified or adjusted!")
+
+        # ===== 10. Optional WordPress postprocessing =========================
         if do_postprocess:
             print_line()
+            print("Checking database of wp-config.php before postprocessing ...")
+            if not is_wp_config_on_target_db(site_target, target_folder):
+                postprocess_skipped = True
+        if do_postprocess and not postprocess_skipped:
             wp_cli_prefix = ""
             if site_target.owner != "default":
                 wp_cli_prefix = "sudo -u " + site_target.owner.split(":")[0] + " "
@@ -440,10 +520,6 @@ def main() -> None:
                     abort("WP-CLI command failed:", command)
         success = True
 
-        # ===== 10. Check and adjust DB credentials of CMS ===================
-        opt = dbaccess.Options(adjust=True)
-        dbaccess.test_or_adjust_cms_config(params, site_target, opt)
-
     finally:
         # ===== 11. Remove temp dir ==========================================
         if success:
@@ -457,6 +533,14 @@ def main() -> None:
         for file in files_to_be_checked:
             print(f"-> {file}")
         print("Look there for URLs or file paths and edit them if necessary.")
+    if postprocess_skipped:
+        print_line()
+        print("==> WARNING: WP-CLI postprocessing was NOT executed, because the")
+        print("    wp-config.php of the target does not use the target database",
+              target_database + ".")
+        print("    Fix wp-config.php, then run these commands manually in", target_folder)
+        for wp_command in wp_cli_postprocess:
+            print(f"-> {wp_command}")
     print("...", source_siteName, "copied to", target_sitename, "complete.")
 
 

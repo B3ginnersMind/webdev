@@ -7,7 +7,7 @@ from wm.config import Parameters
 import wm.dbutils as db
 import wm.utils as u
 from wm.websites import WebSiteData
-VERSION: str = '1.1.0'
+VERSION: str = '1.2.0'
 
 # Supported CMS types and their corresponding database credential definitions.
 #--------------------------------------------------------------------------------------------
@@ -114,7 +114,7 @@ def get_known_configs() -> list[str]:
     """
     return [cms_attribs.config for cms_attribs in CMS_DICT.values()]
 
-def detect_cms_from_comment(site: WebSiteData) -> str:
+def detect_cms_from_comment(site: WebSiteData, quiet: bool = False) -> str:
     """
     Look for a known CMS name in the comment column of the website table.
     The known CMS names are stored in CMS_LIST.
@@ -122,15 +122,43 @@ def detect_cms_from_comment(site: WebSiteData) -> str:
     siteComment = site.comment.lower()
     found = [cms for cms in CMS_LIST if cms in siteComment]
     if len(found) == 0:
-        print("No known CMS found in website table comment.")
+        if not quiet:
+            print("No known CMS found in website table comment.")
         return NONE
     elif len(found) > 1:
-        print("Multiple CMS found in website table comment.")
+        if not quiet:
+            print("Multiple CMS found in website table comment.")
         return NONE
     elif found[0] == 'static':
-        print("No CMS in website table comment due to 'static'.")
+        if not quiet:
+            print("No CMS in website table comment due to 'static'.")
         return NONE
     return found[0]
+
+def detect_cms_from_files(folder: str | Path) -> list[str]:
+    """
+    Return the names of all CMS whose config file exists in folder.
+    Normally the list is empty or contains exactly one CMS.
+    """
+    return [cms_name for cms_name, cms_attribs in CMS_DICT.items()
+            if (Path(folder) / cms_attribs.config).is_file()]
+
+def detect_cms(site: WebSiteData, folder: str | Path) -> str:
+    """
+    Detect the CMS of a website. The comment of the website table has priority.
+    If it names no CMS, the CMS is detected from the config file in folder,
+    so that the database credentials are adjusted even without a CMS comment.
+    """
+    cms_name = detect_cms_from_comment(site)
+    if cms_name != NONE:
+        return cms_name
+    found = detect_cms_from_files(folder)
+    if len(found) == 1:
+        print(f"CMS '{found[0]}' detected from config file {CMS_DICT[found[0]].config}.")
+        return found[0]
+    if len(found) > 1:
+        print("Multiple CMS config files found:", ", ".join(found))
+    return NONE
 
 def get_config_cms(
     params: Parameters, 
@@ -139,14 +167,14 @@ def get_config_cms(
     """
     Detect CMS type and get the corresponding config file path.
     """
-    cms_name = detect_cms_from_comment(site)
+    wwwRoot = params.get('wwwroot')
+    wwwDir = wwwRoot + '/' + site.wwwSubdir
+    cms_name = detect_cms(site, wwwDir)
     if cms_name == NONE:
         return (False, "No known CMS config detected", NONE)
 
     cms_attribs = CMS_DICT[cms_name]
     # cms_attribs.show("CMS data for " + cms_name)
-    wwwRoot = params.get('wwwroot')
-    wwwDir = wwwRoot + '/' + site.wwwSubdir
     config_path = wwwDir + '/' + cms_attribs.config
     if not os.path.isfile(config_path):
         print(f"==> Website '{site.siteName}': missing CMS config file", config_path)
@@ -222,7 +250,7 @@ def test_or_adjust_cms_config(
     params: Parameters,
     site: WebSiteData, 
     opt: Options,
-) -> None:
+) -> bool:
     """"
     Update the database login details in the CMS configuration file.
 
@@ -232,6 +260,8 @@ def test_or_adjust_cms_config(
     containing out-of-date database access details. In this case, it is therefore 
     necessary to update the database access details in the CMS configuration file to 
     match those in the website table. This function takes care of this.
+    Returns True if a CMS config file was found and its credentials match the
+    website table (after adjustment, if requested), otherwise False.
     """
     print_line()
     print("Running test_or_adjust_cms_config ...")
@@ -243,7 +273,11 @@ def test_or_adjust_cms_config(
     # If the CMS config file is not found or if the CMS is unknown, nothing to adjust.
     if not found:
         print(config_path)
-        return
+        return False
+    if site.dbName == NONE:
+        print(f"==> Website '{site.siteName}' has no database in website table,",
+              "config file left unchanged.")
+        return False
 
     cms_data = CMS_DICT[cms_name]
     # Set database variables from website table
@@ -252,7 +286,7 @@ def test_or_adjust_cms_config(
     db_table_data.dbUser = (cms_data.dbuser, site.dbUser)
     db_table_data.dbPassWord = (cms_data.dbpass, site.dbPassWord)
     db_table_data.host = (cms_data.dbhost, site.host)
-    compare_and_adjust_table2config(Path(config_path), db_table_data, opt)[0]
+    return compare_and_adjust_table2config(Path(config_path), db_table_data, opt)[0]
 
 def compare_and_adjust_table2config(
     config_path: Path, 
