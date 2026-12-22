@@ -20,9 +20,12 @@ if [ "$#" -ne 5 ]; then
   echo "-------------------------------------------------------------------------------------------"
   echo "Create a new PHP-FPM pool. Use this pool to isolate an Apache vhost."
   echo "- Set up <WEB_USER> if it does not already exist."
+  echo "- Create the pool's temporary directory /var/lib/php/tmp/<POOL_NAME> (outside <DOCROOT>)"
+  echo "  via systemd-tmpfiles, configured in /etc/tmpfiles.d/php-pool-<POOL_NAME>.conf"
+  echo "  (owner <WEB_USER>, mode 0700, entries older than 10 days are cleaned up)."
   echo "- Create a new PHP pool called <POOL_NAME> for PHP version <PHP_REL> using the user <WEB_USER>."
   echo "- Adapt the specified vhost configuration to the new PHP pool."
-  echo "- Restart the PHP-FPM release <PHP_REL>."
+  echo "- Test the PHP-FPM configuration and restart the PHP-FPM release <PHP_REL>."
   echo "- Assign the the web file permissions under <DOCROOT> to the user <WEB_USER>."
   echo "- Restart Apache."
   echo "-------------------------------------------------------------------------------------------"
@@ -35,6 +38,14 @@ PHP_REL="$2"
 POOL_NAME="$3"
 DOCROOT="$4"
 VHOST="$5"
+POOL_TMP="/var/lib/php/tmp/$POOL_NAME"
+TMPFILES_CONF="/etc/tmpfiles.d/php-pool-$POOL_NAME.conf"
+
+# Validate the pool name before anything is changed (it is used in paths and config files)
+if [[ ! "$POOL_NAME" =~ ^[A-Za-z0-9_-]+$ ]]; then
+  echo "(X) Error: Invalid pool name '$POOL_NAME'. Only letters, digits, '_' and '-' are allowed."
+  exit 1
+fi
 
 echo "=== Start the vHost and PHP-FPM configuration ==="
 echo "User:      $WEB_USER"
@@ -42,6 +53,8 @@ echo "PHP-Rel:   $PHP_REL"
 echo "Pool:      $POOL_NAME"
 echo "Docroot:   $DOCROOT"
 echo "vHost-File:$VHOST"
+echo "Pool-Tmp:  $POOL_TMP"
+echo "Tmpfiles:  $TMPFILES_CONF"
 echo "================================================="
 
 
@@ -57,6 +70,47 @@ echo "-> Add www-data to the $WEB_USER group ..."
 usermod -aG "$WEB_USER" www-data
 
 
+# 1b. Create the pool's temporary directory via systemd-tmpfiles
+echo "-> Generate tmpfiles configuration under $TMPFILES_CONF ..."
+TMPFILES_RULE="d $POOL_TMP 0700 $WEB_USER $WEB_USER 10d"
+
+if [ -e "$TMPFILES_CONF" ]; then
+    if [ "$(cat "$TMPFILES_CONF")" = "$TMPFILES_RULE" ]; then
+        echo "(i) $TMPFILES_CONF already exists with identical content. Skip creation."
+    else
+        echo "(X) Error: $TMPFILES_CONF already exists with different content!"
+        echo "--- Existing content ---"
+        cat "$TMPFILES_CONF"
+        echo "--- Expected content ---"
+        echo "$TMPFILES_RULE"
+        echo "------------------------"
+        echo "Nothing has been overwritten. Please check the file manually."
+        exit 1
+    fi
+else
+    echo "$TMPFILES_RULE" > "$TMPFILES_CONF"
+fi
+
+echo "-> Create temporary directory $POOL_TMP ..."
+if ! systemd-tmpfiles --create "$TMPFILES_CONF"; then
+    echo "(X) Error: systemd-tmpfiles could not process $TMPFILES_CONF!"
+    exit 1
+fi
+
+if [ ! -d "$POOL_TMP" ]; then
+    echo "(X) Error: The temporary directory $POOL_TMP does not exist!"
+    exit 1
+fi
+TMP_OWNER="$(stat -c '%U' "$POOL_TMP")"
+TMP_MODE="$(stat -c '%a' "$POOL_TMP")"
+if [ "$TMP_OWNER" != "$WEB_USER" ] || [ "$TMP_MODE" != "700" ]; then
+    echo "(X) Error: $POOL_TMP has owner '$TMP_OWNER' and mode '$TMP_MODE' (expected '$WEB_USER' and '700')!"
+    exit 1
+fi
+echo "(ok) Temporary directory ready:"
+ls -ld "$POOL_TMP"
+
+
 # 2. Create a pool configuration
 POOL_CONF="/etc/php/$PHP_REL/fpm/pool.d/$POOL_NAME.conf"
 echo "-> Generate pool configuration under $POOL_CONF ..."
@@ -68,6 +122,7 @@ if [ ! -d "/etc/php/$PHP_REL/fpm/pool.d" ]; then
     exit 1
 fi
 
+# /tmp intentionally stays in open_basedir because Joomla checks /tmp hard-coded.
 cat <<EOF > "$POOL_CONF"
 [$POOL_NAME]
 user = $WEB_USER
@@ -76,7 +131,9 @@ listen = /run/php/php$PHP_REL-fpm-$POOL_NAME.sock
 listen.owner = www-data
 listen.group = www-data
 listen.mode = 0660
-php_admin_value[open_basedir] = $DOCROOT:/tmp
+php_admin_value[open_basedir] = $DOCROOT:$POOL_TMP:/tmp
+php_admin_value[upload_tmp_dir] = $POOL_TMP
+php_admin_value[sys_temp_dir] = $POOL_TMP
 pm = dynamic
 pm.max_children = 5
 pm.start_servers = 2
@@ -98,6 +155,12 @@ sed -i "s#SetHandler .*#SetHandler \"proxy:unix:/run/php/php$PHP_REL-fpm-$POOL_N
 
 
 # 4. Restart PHP-FPM and check it
+echo "-> Test the php$PHP_REL-fpm configuration ..."
+if ! "php-fpm$PHP_REL" -t; then
+    echo "(X) Error: The php$PHP_REL-fpm configuration is incorrect! PHP-FPM restart aborted."
+    exit 1
+fi
+
 echo "-> Restart php$PHP_REL-fpm ..."
 systemctl restart "php$PHP_REL-fpm"
 
