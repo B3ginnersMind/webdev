@@ -1,4 +1,4 @@
-# Webdev Package Release 2.3.0
+# Webdev Package Release 2.4.0
 
 ## Installation
 
@@ -269,7 +269,9 @@ Download and unpack a MediaWiki release into a folder, e.g.
 - *show_pool_folders.sh:* Show the pool.d folders of all installed PHP
   versions, /var/lib/php/tmp, /etc/tmpfiles.d and the users that run
   the configured PHP-FPM pools. Option --all-users lists all users of
-  the system instead. Read-only.
+  the system instead. It also shows which pool serves which vhost in
+  /etc/apache2/sites-available (matched via the pool's listen socket)
+  and which pools are not used by any vhost. Read-only.
 
 ### Folder showdns: show_dns.py (version 1.02)
 

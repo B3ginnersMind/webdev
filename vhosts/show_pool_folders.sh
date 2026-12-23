@@ -28,6 +28,7 @@ usage() {
   echo "-------------------------------------------------------------------------------------------"
 }
 
+SITES_DIR="/etc/apache2/sites-available"
 ALL_USERS=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -127,6 +128,85 @@ else
       fi
     done < <(printf '%s\n' "${!POOLS_OF[@]}" | sort)
   } | column -t -s'|'
+fi
+
+# 5. Pools used by the vhosts
+# Normalise a FastCGI address for comparison: /var/run is a symlink to /run,
+# a bare port or "localhost" means 127.0.0.1.
+norm_addr() {
+  local a="$1"
+  a="${a%/}"
+  case "$a" in
+    /var/run/*) a="/run/${a#/var/run/}" ;;
+    /*) ;;
+    *[!0-9]*) a="${a/#localhost:/127.0.0.1:}" ;;
+    *) a="127.0.0.1:$a" ;;
+  esac
+  echo "$a"
+}
+
+echo ""
+echo "-> Pools which are used by vhosts in $SITES_DIR"
+if [ ! -d "$SITES_DIR" ]; then
+  echo "(i) $SITES_DIR does not exist."
+else
+  # address -> pool file(s)
+  declare -A POOL_OF_ADDR=()
+  declare -A POOL_USED=()
+  if [ "${#POOL_FILES[@]}" -gt 0 ]; then
+    while IFS=$'\t' read -r addr file; do
+      addr="$(norm_addr "$addr")"
+      POOL_OF_ADDR[$addr]+="${POOL_OF_ADDR[$addr]:+ }$file"
+    done < <(awk '
+      /^[[:space:]]*\[/ { p = $0; gsub(/[][[:space:]]/, "", p); next }
+      /^[[:space:]]*listen[[:space:]]*=/ {
+        v = $0; sub(/^[^=]*=/, "", v); sub(/;.*/, "", v); gsub(/[[:space:]"]/, "", v)
+        gsub(/\$pool/, p, v)
+        print v "\t" FILENAME
+      }' "${POOL_FILES[@]}")
+  fi
+
+  shopt -s nullglob
+  VHOST_FILES=( "$SITES_DIR"/*.conf )
+  shopt -u nullglob
+  ROWS=()
+  UNMATCHED=()
+  for vhost in "${VHOST_FILES[@]}"; do
+    name="$(basename "$vhost")"
+    enabled=""
+    [ -e "/etc/apache2/sites-enabled/$name" ] || enabled="  (not enabled)"
+    # Active (not commented) SetHandler / ProxyPass* lines with a FastCGI target
+    while IFS= read -r line; do
+      if [[ "$line" =~ unix:([^|\"[:space:]]+) ]]; then
+        addr="${BASH_REMATCH[1]}"
+      elif [[ "$line" =~ fcgi://([^/\"[:space:]]+) ]]; then
+        addr="${BASH_REMATCH[1]}"
+      else
+        continue
+      fi
+      addr="$(norm_addr "$addr")"
+      if [ -n "${POOL_OF_ADDR[$addr]:-}" ]; then
+        for pool_file in ${POOL_OF_ADDR[$addr]}; do
+          ROWS+=("$pool_file  ->  $name$enabled")
+          POOL_USED[$pool_file]=1
+        done
+      else
+        UNMATCHED+=("$name$enabled: no pool listens on $addr")
+      fi
+    done < <(grep -E -i '^[[:space:]]*(SetHandler|ProxyPass|ProxyPassMatch)[[:space:]].*(proxy:unix:|fcgi://)' "$vhost")
+  done
+
+  if [ "${#ROWS[@]}" -eq 0 ]; then
+    echo "(i) No vhost uses a PHP-FPM pool via SetHandler or ProxyPass."
+  else
+    printf '%s\n' "${ROWS[@]}" | sort -V -u
+  fi
+  for entry in "${UNMATCHED[@]}"; do
+    echo "(X) $entry"
+  done
+  for pool_file in "${POOL_FILES[@]}"; do
+    [ -n "${POOL_USED[$pool_file]:-}" ] || echo "(i) Not used by any vhost: $pool_file"
+  done
 fi
 
 echo ""
