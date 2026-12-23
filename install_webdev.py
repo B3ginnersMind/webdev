@@ -13,12 +13,15 @@ _TOOL_LIST: list[ tuple[str, str] ] = [
     ('certs', 'test_cert_renewal.sh'),
     ('mediawiki', 'mediawiki_update.py'),
     ('showdns', 'show_dns.py'),
+
     ('vhosts', 'create_vhost.py'),
+    ('vhosts', 'show_vhosts.py'),
+
     ('vhosts', 'backup_vhost_confs.sh'),
     ('vhosts', 'create_vhost_pool.sh'),
-    ('vhosts', 'show_pool_folders.py'),
-    ('vhosts', 'show_vhosts.py'),
-    ('vhosts', 'update_pools_tmpdir.py'),
+    ('vhosts', 'show_pool_folders.sh'),
+    ('vhosts', 'update_pools_tmpdir.sh'),
+
     ('websitemanager', 'copy_website.py'),
     ('websitemanager', 'dbaccess_adjustment.py'),
     ('websitemanager', 'load_site_from_ftp.py'),
