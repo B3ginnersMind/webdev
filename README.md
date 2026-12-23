@@ -1,4 +1,4 @@
-# Webdev Package Release 2.2.0
+# Webdev Package Release 2.3.0
 
 ## Installation
 
@@ -247,7 +247,29 @@ Download and unpack a MediaWiki release into a folder, e.g.
 - *backup_vhost_confs.sh:* Back up all files in
   /etc/apache2/sites-available to a timestamped tar archive.
 - *create_vhost_pool.sh:* Create a PHP-FPM pool with its own user for
-  an Apache vhost.
+  an Apache vhost. The pool gets its own temporary directory
+  `/var/lib/php/tmp/<POOL>` (mode 0700, cleaned up after 10 days via
+  systemd-tmpfiles) for upload_tmp_dir and sys_temp_dir.
+- *update_pools_tmpdir.sh (version 1.0.0):* Give existing PHP-FPM pools
+  the same kind of temporary directory as create_vhost_pool.sh does. It
+  creates `/etc/tmpfiles.d/php-pool-<POOL>.conf` and the directory, sets
+  upload_tmp_dir and sys_temp_dir in the pool file and appends the
+  directory to an open_basedir set there.
+  - Without options it only shows a diff of the planned changes per pool.
+  - --apply makes the changes after a confirmation prompt,
+    --pool NAME limits the run to one pool.
+  - Pool files are backed up to `/var/backups/php-pools-<TIMESTAMP>/`
+    first. If `php-fpm<VERSION> -t` fails, the pool files of that version
+    are restored and the service is not reloaded. Only services that
+    were running are reloaded.
+  - Pools that cannot be changed safely (e.g. several pools in one file,
+    chroot, missing user, conflicting settings) are skipped and listed.
+  - A second run changes nothing. Global upload_tmp_dir entries in
+    php.ini are only reported, to be commented out by hand.
+- *show_pool_folders.sh:* Show the pool.d folders of all installed PHP
+  versions, /var/lib/php/tmp, /etc/tmpfiles.d and the users that run
+  the configured PHP-FPM pools. Option --all-users lists all users of
+  the system instead. Read-only.
 
 ### Folder showdns: show_dns.py (version 1.02)
 
